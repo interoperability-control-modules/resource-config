@@ -285,3 +285,23 @@ def test_changing_the_role_swaps_the_role_gated_fields_at_once(ui):
     ui.page.locator('label.chk', has_text='server (outstation)').locator('input.rad').check()
     assert gated() == ['Bind host'], gated()
     ui.button('Cancel').click()
+
+
+def test_a_device_without_a_resource_offers_to_add_one_prefilled(ui):
+    """A device made with "+ Device" (not Discover) has no canonical resource, so it is on no Resources list and no bridge
+    can name it. Its card says so and "+ Resource ▸" opens the canonical dialog filled in for the device; only the format
+    is left to choose."""
+    entry = {'driver_type': 'dnp3', 'registry_config': 'config://registry_configs/dnp3_served.csv', 'publish_depth_first_all': True,
+             'remote_config': {'driver_type': 'dnp3', 'driver_role': 'outstation', 'bind_host': '127.0.0.1', 'port': 20001, 'master_id': 2, 'outstation_id': 1}}
+    assert ui.page.request.put(f'{ui.url}/api/store/platform.driver/devices/matrix/DNP3/byhand', data={'type': 'json', 'data': entry}).ok
+    ui.page.locator('#statusbar').get_by_text('refresh now').click()
+    ui.go('#/devices?topic=' + quote('matrix/DNP3/byhand', safe=''))
+    expect(ui.page.locator('#main')).to_contain_text('no canonical resource publishes this device')
+    ui.button('+ Resource ▸').click()
+    dialog = ui.dialog
+    expect(dialog.locator('h4')).to_have_text('Add a canonical resource')
+    assert [c.input_value() for c in dialog.locator('input.seg').all()] == ['devices', 'matrix', 'DNP3', 'byhand']
+    values = dialog.locator('input').evaluate_all('es => es.map((e) => e.value)')
+    assert 'devices/matrix/DNP3/byhand/all' in values and 'devices/matrix/DNP3/byhand' in values and 'platform.driver' in values
+    expect(dialog).to_contain_text('icmstack register declares it')
+    ui.cancel()

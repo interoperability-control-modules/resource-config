@@ -97,7 +97,9 @@ function renderDevice(main, ctx, d, editing) {
         { label: 'Delete…', danger: true, onClick: () => deleteDevice(d) }]))];
   main.append(card({ title: h('span', { class: 'mono', style: { fontSize: '16px', fontWeight: 600 } }, `devices/${d.topic}`), badge: kind('device'),
     boxes: [h('span', { class: 'note', title: 'The interface\'s unique remote id, derived from the remote config.' }, 'device UAI ⓘ'), uai(remoteId, { size: 'small' })], buttons,
-    sections: [section('Device', deviceBody, { note: editing ? 'in edit mode' : undefined, actions: d.resource ? [btn('Resource ▸', () => navigate('resources', { uai: d.resource }))] : [note('no canonical resource publishes this device')] }),
+    sections: [section('Device', deviceBody, { note: editing ? 'in edit mode' : undefined, actions: d.resource ? [btn('Resource ▸', () => navigate('resources', { uai: d.resource }))]
+        // Without a resource the device is on no Resources list and no bridge can name it; the dialog opens prefilled for this device.
+        : [note('no canonical resource publishes this device'), btn('+ Resource ▸', () => navigate('resources', { add: d.topic, publishes: d.publishes || 'all' }))] }),
       section('Polling and publishing', pollingBody), section(`Remote config`, remoteSection, { note: d.driver_type || '' }), registrySection,
       d.driver_role && d.driver_role !== 'client' ? section('Served state', () => h('div', {}, note('the agent-written state entry; read-only'), h('pre', { class: 'mono' }, JSON.stringify((state.model && stateEntry(d)) || {}, null, 2))), { collapsed: true, note: 'only for server roles · written by the agent' }) : null] }));
   if (ctx) ctx.append(h('h3', { class: 'ph' }, collapseHandle('ctx'), h('span', { class: 'sp' })), deviceHealthCard(d), deviceConsumers(d), checksEl);

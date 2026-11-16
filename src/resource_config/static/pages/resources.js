@@ -17,6 +17,13 @@ export function render({ side, main, ctx, params }) {
   const alias = params.alias ? aliases.find((a) => a.topic === params.alias) : null;
   const resource = alias ? canonical.find((c) => c.topic === alias.canonical) : canonical.find((c) => c.topic === selectedTopic);
   if (side) side.append(tree(canonical, aliases, alias ? alias.topic : (resource && resource.topic)));
+  if (params.add && !document.querySelector('.dialog')) {
+    // #/resources?add=<device topic>&publishes=all|multi (the device card's "+ Resource ▸"): the canonical dialog prefilled for
+    // a device of the Platform Driver; the flag leaves the route so later renders do not reopen it.
+    const topic = params.add, publishes = params.publishes || 'all';
+    delete params.add; delete params.publishes;
+    resourceDialog(null, { uai: ['devices', ...topic.split('/')], owner: 'platform.driver', publication_topic: `devices/${topic}/${publishes}`, rpc_topic: `devices/${topic}` });
+  }
   if (alias) renderAlias(main, ctx, alias, resource);
   else if (resource) renderCanonical(main, ctx, resource, aliases);
   else main.append(h('div', { class: 'empty' }, 'No resources are configured. ', btn('+ Resource', () => addResource())));
@@ -211,10 +218,12 @@ const defaultEdition = () => ((state.catalog || {}).openfmb || {}).latest || nul
 const editionOf = (a) => a.edition || (a.encoding === 'protobuf' && defaultEdition() ? `${defaultEdition()} (default)` : null);
 const wireText = (a) => `${a.encoding}${editionOf(a) ? ' · ' + editionOf(a) : ''}`;
 
-// Add or edit a canonical resource: the same form both ways, prefilled when editing.
-function resourceDialog(existing = null) {
-  const form = { uai: existing ? [...existing.uai] : [], format: existing ? existing.format || '' : '', owner: existing ? existing.owner || 'platform.driver' : 'platform.driver',
-    publication_topic: existing ? existing.publication_topic || '' : '', rpc_topic: existing ? existing.rpc_topic || '' : '' };
+// Add or edit a canonical resource: the same form both ways, prefilled when editing, or from a device (the device
+// card's "+ Resource ▸" gives the UAI, owner and topics; the format is still to choose).
+function resourceDialog(existing = null, prefill = null) {
+  const from = existing || prefill || {};
+  const form = { uai: from.uai ? [...from.uai] : [], format: from.format || '', owner: from.owner || 'platform.driver',
+    publication_topic: from.publication_topic || '', rpc_topic: from.rpc_topic || '' };
   const body = h('div', { class: 'grid kv1' },
     labelled('UAI', 'The segments that name the resource. Type / or press Tab to start the next segment; Backspace on an empty one removes it.'), segmentsInput(form.uai, { onChange: (v) => (form.uai = v) }),
     labelled('Format', 'The format the owner publishes the resource in; aliases are converted from it.'), select(form.format, formatOptions().map((f) => [f, f]), { blank: 'choose…', onChange: (v) => (form.format = v) }),
@@ -222,7 +231,7 @@ function resourceDialog(existing = null) {
     labelled('Publication topic', 'Where the owner publishes it; devices/<topic>/multi or /all for a device of the Platform Driver.'), input(form.publication_topic, { placeholder: 'devices/<topic>/multi', width: '100%', mono: true, onChange: (v) => (form.publication_topic = v) }),
     labelled('RPC topic', 'Where writes to the resource are sent; devices/<topic> for a device.'), input(form.rpc_topic, { placeholder: 'devices/<topic>', width: '100%', mono: true, onChange: (v) => (form.rpc_topic = v) }));
   dialog({ title: existing ? `Edit ${existing.uai.join(' / ')}` : 'Add a canonical resource',
-    body: h('div', {}, body, existing ? null : note('A device made with Discover gets its resource automatically; this is for resources another agent or a remote bus publishes. An alias (the same resource in another format) is added from the resource\'s card.')),
+    body: h('div', {}, body, existing ? null : prefill ? note('The format names what the device publishes. A served device of the showroom uses the served format its icmstack declaration carries (icmstack register declares it with its transforms); a declared format is chosen here, "+ Format" on the Formats tab declares one by hand.') : note('A device made with Discover gets its resource automatically; this is for resources another agent or a remote bus publishes. An alias (the same resource in another format) is added from the resource\'s card.')),
     actions: [{ label: 'Cancel', onClick: (close) => close() }, { label: 'Save', primary: true, onClick: async (close) => {
       if (!form.uai.length || !form.format) return toast('UAI and format are required', 'err');
       const topic = form.uai.join('/');
