@@ -71,7 +71,10 @@ function renderDevice(main, ctx, d, editing) {
   const deviceBody = kv([
     ['Topic', editing ? segmentsInput(d.topic, { separator: '/', onChange: (v) => (draft.topic = v.join('/')) }) : h('span', { class: 'mono' }, d.topic), 'Free-form; the entry name, the rpc topic of the device\'s resource, and with devices/ in front the UAI of the resource the device publishes.'],
     ['Driver type', editing ? select(d.driver_type, Object.keys(catalog.interfaces).map((i) => [i, i]), { onChange: (v) => (remote.driver_type = v), width: '200px' }) : d.driver_type || '—'],
-    ['Role', editing ? radios('role', d.driver_role === 'client' ? 'client' : 'server', [['client', 'client (master)'], ['server', `server (${serverWord(d.driver_type)})`]], (v) => (remote.driver_role = v === 'client' ? 'client' : serverWord(d.driver_type))) : roleLabel(d.driver_role, d.driver_type)],
+    ['Role', editing ? radios('role', d.driver_role === 'client' ? 'client' : 'server', [['client', 'client (master)'], ['server', `server (${serverWord(d.driver_type)})`]], (v) => {
+        remote.driver_role = v === 'client' ? 'client' : serverWord(d.driver_type);
+        if (remoteSection.setValue) remoteSection.setValue('driver_role', remote.driver_role);     // the remote form's role-gated rows follow (bind host vs outstation ip)
+      }) : roleLabel(d.driver_role, d.driver_type)],
     ['Active', editing ? checkbox(d.active !== false, (v) => (draft.config.active = v)) : d.active === false ? 'no' : 'yes', 'Inactive devices are neither polled nor published; their configuration is kept.']]);
   const pollingBody = kv([
     ['Polling group', editing ? input(d.polling_group || '', { placeholder: 'default', width: '160px', onChange: (v) => (draft.config.polling_group = v || null) }) : d.polling_group || h('span', { class: 'note' }, 'default'), 'One of the driver\'s polling groups. Blank uses the driver\'s default group.'],
@@ -79,7 +82,7 @@ function renderDevice(main, ctx, d, editing) {
     ['Publishes', h('div', {}, h('div', { class: 'mono', style: { padding: '2px 0' } }, d.publication_topic), editing ? radios('pub', d.publishes, [['all', 'all'], ['multi', 'multi']], (v) => { draft.config.publish_depth_first_all = v === 'all'; draft.config.publish_depth_first_multi = v === 'multi'; }) : note(d.publishes === 'all' ? 'all: one message per poll with every point' : 'multi: one message per poll with the points that changed')), 'The device publishes on exactly one of the two topics.'],
     ['Heartbeat point', editing ? input(d.heart_beat_point || '', { width: '200px', onChange: (v) => (remote.heart_beat_point = v || null) }) : d.heart_beat_point || '—']]);
   const remoteSection = iface ? (editing
-      ? schemaForm(iface.remote, remote, { defaults: uiDefaults(d.driver_type, d.driver_role, iface), hide: ['driver_type', 'driver_role', 'heart_beat_point', 'module', 'plugins', 'register_map'], onChange: (name, value) => { if (value === null) delete remote[name]; else remote[name] = value; } })
+      ? schemaForm(iface.remote, remote, { defaults: { ...uiDefaults(d.driver_type, d.driver_role, iface), driver_role: d.driver_role || 'client' }, hide: ['driver_type', 'driver_role', 'heart_beat_point', 'module', 'plugins', 'register_map'], onChange: (name, value) => { if (value === null) delete remote[name]; else remote[name] = value; } })
       : remoteView(iface.remote, remote))
     : h('div', {}, note(`no schema for driver type "${d.driver_type}" is installed beside the UI; the raw entry is editable`), h('pre', { class: 'mono' }, JSON.stringify(remote, null, 2)));
   let checksEl = checksCard(deviceChecks(d));

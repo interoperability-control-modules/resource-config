@@ -271,3 +271,17 @@ def test_live_tick_updates_only_the_health_card(ui):
     ui.page.wait_for_timeout(1200)
     assert interval.input_value() == '7', 'an edit form is left alone by the live refresh'
     ui.button('Cancel').click()
+
+
+def test_changing_the_role_swaps_the_role_gated_fields_at_once(ui):
+    """The Role radios live on the device card, outside the remote-config form that hides driver_role; choosing the server
+    role must still swap Outstation ip for Bind host (and back) before anything is saved."""
+    ui.go(DNP3 + '&edit=1')
+    labels = lambda: [' '.join(k.inner_text().split()) for k in ui.page.locator('#main .k:visible').all()]  # noqa: E731
+    gated = lambda: [l.split(' ')[0] + ' ' + l.split(' ')[1] for l in labels() if l.startswith(('Bind host', 'Outstation ip'))]  # noqa: E731
+    assert gated() == ['Bind host'], gated()                      # matrix/DNP3/served is an outstation
+    ui.page.locator('label.chk', has_text='client (master)').locator('input.rad').check()
+    assert gated() == ['Outstation ip'], gated()
+    ui.page.locator('label.chk', has_text='server (outstation)').locator('input.rad').check()
+    assert gated() == ['Bind host'], gated()
+    ui.button('Cancel').click()

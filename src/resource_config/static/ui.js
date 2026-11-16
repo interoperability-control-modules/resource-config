@@ -253,6 +253,9 @@ export function schemaForm(schema, value, { onChange, hide = [], groups = null, 
     container.append(section('Advanced', () => rowsFor(advanced), { collapsed: true, open: visible.length === 0, note: `${advanced.length} fields, ${changed ? changed + ' not at their defaults' : 'all at their defaults'}` }));
   }
   container.getValue = () => state;
+  // A gating field edited outside the form (the device card's Role radios set driver_role, which the remote schema
+  // carries but the form hides): the caller tells the form, and the rows gated on it show or hide at once.
+  container.setValue = (name, v) => { state[name] = v; container.dispatchEvent(new CustomEvent('rc:change')); };
   container.addEventListener('change', () => container.dispatchEvent(new CustomEvent('rc:change')));
   return container;
 }
