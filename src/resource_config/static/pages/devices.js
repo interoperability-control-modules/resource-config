@@ -378,11 +378,11 @@ function discoverDialog() {
     if (form.protocol === 'sunspec') {
       where.append(h('span', { class: 'k' }, 'Source'), radios('disc-src', form.source, [['unit', 'a reachable unit'], ['file', 'a pysunspec2 scan file']], (v) => { form.source = v; renderWhere(); }));
       if (form.source === 'unit') where.append(
-        h('span', { class: 'k' }, 'Address'), input(form.host, { mono: true, width: '220px', placeholder: '192.168.1.20', onChange: (v) => (form.host = v) }),
+        h('span', { class: 'k' }, form.role === 'client' ? 'Address' : 'Bind host'), input(form.host, { mono: true, width: '220px', placeholder: form.role === 'client' ? '192.168.1.20' : '0.0.0.0', onChange: (v) => (form.host = v) }),
         h('span', { class: 'k' }, 'Port'), input(form.port, { num: true, width: '90px', placeholder: '502', onChange: (v) => (form.port = v) }),
         h('span', { class: 'k' }, 'Unit id'), input(form.unit, { num: true, width: '90px', onChange: (v) => (form.unit = v) }));
       else where.append(h('span', { class: 'k' }, 'Scan file'), fileInput());
-      where.append(h('span', { class: 'k' }, 'Role'), radios('disc-role', form.role, [['client', 'client (master)'], ['server', 'server (slave)']], (v) => (form.role = v)),
+      where.append(h('span', { class: 'k' }, 'Role ', info('client: the platform polls a unit it reaches at the address above. server: the platform serves the registry as a Modbus unit on the bind host and port, to a master that polls it.')), radios('disc-role', form.role, [['client', 'client (master)'], ['server', 'server (slave)']], (v) => { form.role = v; renderWhere(); }),
         h('span', { class: 'k' }, 'Scale factors applied by: ', info("Who turns SunSpec's raw integers into engineering values with the _SF scale factors. driver: each scaled point carries sunssf(<its _SF register>) in the registry's Transform column; the driver publishes engineering values and the _SF points are not published. service: the driver publishes the raw registers and the _SF points, and the service's device-format transform scales them.")),
         select(form.scaling, [['driver', 'driver'], ['service', 'service']], { onChange: (v) => (form.scaling = v), width: '200px' }));
     }
@@ -391,12 +391,16 @@ function discoverDialog() {
       // reachable outstation lists them; a device profile file (the test tool's JSON) does the same for one not reachable yet.
       where.append(h('span', { class: 'k' }, 'Source'), radios('disc-dnp3-src', form.dnp3_source, [['outstation', 'a reachable outstation'], ['file', 'an IEEE 1815.2 profile file']], (v) => { form.dnp3_source = v; renderWhere(); }));
       if (form.dnp3_source === 'file') where.append(h('span', { class: 'k' }, 'Profile ', info('An IEEE 1815.2 device profile (JSON) from the test tool or the vendor: its point list stands in for the scan.')), fileInput());
+      // The role decides what the address is: a master reaches an outstation at it; a served outstation listens on it.
+      const served = form.role !== 'client';
       where.append(
-        h('span', { class: 'k' }, 'Outstation address'), input(form.host, { mono: true, width: '100%', placeholder: '127.0.0.1', onChange: (v) => (form.host = v) }),
+        h('span', { class: 'k' }, served ? 'Bind host ' : 'Outstation address ', info(served ? 'The interface the platform\'s outstation listens on for the external master; 0.0.0.0 is every interface.' : 'Where this platform, as the master, reaches the outstation.')),
+        input(form.host, { mono: true, width: '100%', placeholder: served ? '0.0.0.0' : '127.0.0.1', onChange: (v) => (form.host = v) }),
         h('span', { class: 'k' }, 'Port'), input(form.port, { num: true, width: '90px', placeholder: '20000', onChange: (v) => (form.port = v) }),
-        h('span', { class: 'k' }, 'Master id ', info('The DNP3 link address this platform uses as the master.')), input(form.master_id, { num: true, width: '90px', placeholder: '2', onChange: (v) => (form.master_id = v) }),
-        h('span', { class: 'k' }, 'Outstation id ', info('The DNP3 link address of the outstation.')), input(form.outstation_id, { num: true, width: '90px', placeholder: '1', onChange: (v) => (form.outstation_id = v) }),
-        h('span', { class: 'k' }, 'Role'), radios('disc-role', form.role, [['client', 'client (master)'], ['server', 'server (outstation)']], (v) => (form.role = v)));
+        h('span', { class: 'k' }, 'Master id ', info(served ? 'The DNP3 link address of the external master that polls this outstation.' : 'The DNP3 link address this platform uses as the master.')), input(form.master_id, { num: true, width: '90px', placeholder: '2', onChange: (v) => (form.master_id = v) }),
+        h('span', { class: 'k' }, 'Outstation id ', info(served ? 'The DNP3 link address this outstation answers to.' : 'The DNP3 link address of the outstation.')), input(form.outstation_id, { num: true, width: '90px', placeholder: '1', onChange: (v) => (form.outstation_id = v) }),
+        h('span', { class: 'k' }, 'Role ', info('client: the platform is the master of an outstation it reaches. server: the platform serves the registry as an outstation to an external master; a profile file (what that master expects) is the usual source, since there is nothing to scan yet.')),
+        radios('disc-role', form.role, [['client', 'client (master)'], ['server', 'server (outstation)']], (v) => { form.role = v; renderWhere(); }));
     }
     if (form.protocol === 'ieee2030_5') {
       // The 2030.5 device in the platform is a client that represents (mirrors) a physical device towards a utility or
@@ -433,12 +437,12 @@ function discoverDialog() {
     if (form.registry_name) options.registry_name = form.registry_name;
     if (form.protocol === 'sunspec') {
       if (form.source === 'file') { if (!form.file) return toast('choose a scan file', 'err'); options.device_json = await form.file.text(); }
-      else { if (!form.host) return toast('an address is required', 'err'); options.host = form.host; options.port = Number(form.port) || 502; options.unit = Number(form.unit) || 1; }
+      else { if (!form.host && form.role === 'client') return toast('an address is required', 'err'); if (form.host) options[form.role === 'client' ? 'host' : 'bind_host'] = form.host; options.port = Number(form.port) || 502; options.unit = Number(form.unit) || 1; }
     }
     if (form.protocol === 'dnp3') {
       if (form.dnp3_source === 'file') { if (!form.file) return toast('choose a profile file', 'err'); options.profile_json = await form.file.text(); }
-      else if (!form.host) return toast('an outstation address is required', 'err');
-      if (form.host) options.outstation_ip = form.host;
+      else if (!form.host && form.role === 'client') return toast('an outstation address is required', 'err');
+      if (form.host) options[form.role === 'client' ? 'outstation_ip' : 'bind_host'] = form.host;      // a served outstation listens; it reaches nothing
       if (form.port) options.port = Number(form.port);
       if (form.master_id !== '') options.master_id = Number(form.master_id);
       if (form.outstation_id !== '') options.outstation_id = Number(form.outstation_id);

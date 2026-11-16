@@ -205,7 +205,7 @@ def test_discover_dnp3_addresses_have_their_own_labelled_rows(ui):
     dialog = ui.dialog
     dialog.locator('select').first.select_option('dnp3')
     labels = [' '.join(k.inner_text().split()) for k in dialog.locator('.two > div').first.locator('.k').all()]
-    assert 'Master id ⓘ' in labels and 'Outstation id ⓘ' in labels and 'Outstation address' in labels and 'Port' in labels
+    assert 'Master id ⓘ' in labels and 'Outstation id ⓘ' in labels and 'Outstation address ⓘ' in labels and 'Port' in labels
     master_label = dialog.locator('.k', has_text='Master id')
     master_box = dialog.locator('input[placeholder="2"]')
     assert abs(master_label.bounding_box()['y'] - master_box.bounding_box()['y']) < 12, 'label and box share a row'
@@ -304,4 +304,23 @@ def test_a_device_without_a_resource_offers_to_add_one_prefilled(ui):
     values = dialog.locator('input').evaluate_all('es => es.map((e) => e.value)')
     assert 'devices/matrix/DNP3/byhand/all' in values and 'devices/matrix/DNP3/byhand' in values and 'platform.driver' in values
     expect(dialog).to_contain_text('icmstack register declares it')
+    ui.cancel()
+
+
+def test_discover_dnp3_server_role_asks_for_a_bind_host(ui):
+    """A served outstation is set up from Discover like any device: the server role turns the address into the bind host
+    the platform listens on, and a profile file needs no address at all."""
+    ui.go('#/devices?discover=1')
+    dialog = ui.dialog
+    dialog.locator('select').first.select_option('dnp3')
+    labels = lambda: [' '.join(k.inner_text().split()) for k in dialog.locator('.two > div').first.locator('.k').all()]  # noqa: E731
+    assert any(l.startswith('Outstation address') for l in labels()) and not any(l.startswith('Bind host') for l in labels())
+    dialog.locator('label.chk', has_text='server (outstation)').locator('input.rad').check()
+    assert any(l.startswith('Bind host') for l in labels()) and not any(l.startswith('Outstation address') for l in labels())
+    expect(dialog.locator('input[placeholder="0.0.0.0"]')).to_be_visible()
+    dialog.locator('label.chk', has_text='profile file').locator('input.rad').check()
+    dialog.locator('input[placeholder="site1/feeder1/pv_inverter"]').fill('site9/served')
+    ui.page.keyboard.press('Tab')
+    ui.button('Scan and review ▸', dialog).click()
+    expect(ui.toast('choose a profile file')).to_be_visible()           # the address was not demanded of a served device
     ui.cancel()
