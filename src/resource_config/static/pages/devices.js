@@ -474,41 +474,125 @@ function discoverDialog() {
 async function servedOutstationDialog() {
   let catalog;
   try { catalog = await api.dnp3Functions(); } catch (e) { return toast(`the IEEE 1815.2 catalog is not available: ${e.message}`, 'err'); }
-  const form = { topic: '', bind_host: '', port: '', master_id: '', outstation_id: '', conformance: '1815', source: 'compose', include_optional: false,
-    chosen: {}, optional: {}, publish: 'all', interval: '', registry_name: '', file: null };
-  const sections = [['functions', 'Functions', 'the DER functions of 1815.2: each brings its mandatory points, and its optional ones when asked'],
-    ['scheduling', 'Scheduling', 'schedules and their blocks: most of the standard\'s points, rarely all needed'],
-    ['curves', 'Curves', 'curve storage shared by the curve-based functions: how many curves and points a device holds'],
-    ['equipment', 'Equipment blocks', 'repeated blocks per meter, inverter, battery or DER unit'],
-    ['extensions', 'Extensions', 'vendor and experimental areas']];
+  const groups = catalog.groups || [], curvesCap = catalog.curves || {}, scheduleAreas = catalog.schedules || [], equipment = catalog.equipment || [];
+  const form = { topic: '', bind_host: '', port: '', master_id: '', outstation_id: '', conformance: '1815', source: 'compose', publish: 'all', interval: '', registry_name: '', file: null,
+    chosen: {}, optional: {},                 // group key -> true; group key -> Set of optional point names
+    allOptional: false,
+    curves: { serve: null, pairs: '', stored: '' },      // serve null: follow the chosen functions
+    schedules: Object.fromEntries(scheduleAreas.map((a) => [a.key, { serve: false, held: '', entries: '' }])),
+    equipment: {} };
+  const floor = (floors) => (floors || {})[form.conformance] || 0;
+  const groupByKey = Object.fromEntries(groups.map((g) => [g.key, g]));
+  const curvesReferenced = () => groups.filter((g) => form.chosen[g.key] && g.references_curves).map((g) => g.purpose);
+  const curvesServed = () => (form.curves.serve === null ? curvesReferenced().length > 0 : form.curves.serve);
+
+  // ---- the running estimate
   const counts = h('span', { class: 'note' });
   const refreshCounts = () => {
     const core = (catalog.conformance.find((c) => c.key === form.conformance) || {}).points || 0;
-    const groups = catalog.groups.filter((g) => form.chosen[g.key]);
-    const extra = groups.reduce((n, g) => n + g.mandatory_1815 + g.mandatory_1547 + ((form.optional[g.key] || form.include_optional) ? g.optional : 0), 0);
-    counts.textContent = `about ${core + extra} points before pairing: ${core} in the conformance core, ${groups.length} function group${groups.length === 1 ? '' : 's'} chosen`;
+    const chosen = groups.filter((g) => form.chosen[g.key]);
+    let n = core + chosen.reduce((sum, g) => sum + g.mandatory_1815 + g.mandatory_1547 + (form.optional[g.key] ? form.optional[g.key].size : 0), 0);
+    if (curvesServed()) n += (curvesCap.header_points || 0) + Math.max(Number(form.curves.pairs) || 0, floor(curvesCap.pairs_floor) || 4) * (curvesCap.points_per_pair || 4);
+    for (const area of scheduleAreas) {
+      const sel = form.schedules[area.key];
+      if (sel.serve) n += (area.header_points || 0) + Math.max(Number(sel.entries) || 0, floor(area.entries_floor)) * (area.points_per_entry || 0) + Math.max(Number(sel.held) || 0, floor(area.blocks_floor)) * (area.points_per_block || 0);
+    }
+    n += equipment.filter((e) => form.equipment[e.key]).reduce((sum, e) => sum + e.points, 0);
+    counts.textContent = `about ${n} points before pairing and the conformance overlap: ${core} in the conformance core, ${chosen.length} function group${chosen.length === 1 ? '' : 's'} chosen`;
   };
-  const groupRows = (section) => catalog.groups.filter((g) => g.section === section).map((g) => {
-    const chosen = checkbox(!!form.chosen[g.key], (v) => { form.chosen[g.key] = v; refreshCounts(); });
-    const optional = checkbox(!!form.optional[g.key], (v) => { form.optional[g.key] = v; refreshCounts(); });
+
+  // ---- function groups: a tick, and the group's optional points chosen one by one in a second dialog
+  const optionalButtons = {};
+  const optionalLabel = (g) => `optional points ▸ ${form.optional[g.key] ? form.optional[g.key].size : 0} of ${g.optional}`;
+  const optionalDialog = (g) => {
+    const selected = new Set(form.optional[g.key] || []);
+    const byName = Object.fromEntries(g.optional_points.map((p) => [p.name, p]));
+    const boxes = {};
+    const sync = () => { for (const [name, box] of Object.entries(boxes)) box.checked = selected.has(name); };
+    const toggle = (p, on) => {
+      // an output and the input that reads it back travel together: ticking one ticks the other when it is optional too
+      for (const name of [p.name, p.pair].filter((n) => n && byName[n])) { if (on) selected.add(name); else selected.delete(name); }
+      sync();
+    };
+    const rows = g.optional_points.map((p) => {
+      const box = checkbox(selected.has(p.name), (v) => toggle(p, v)); boxes[p.name] = box;
+      return h('div', { class: 'optpt', style: { display: 'grid', gridTemplateColumns: 'auto 90px 1fr', gap: '6px 10px', alignItems: 'center', padding: '2px 0' } },
+        h('label', { class: 'chk' }, box, h('span', { class: 'mono' }, p.name)), h('span', { class: 'mono note' }, p.uid),
+        h('span', {}, p.description, p.pair && byName[p.pair] ? note(` · with ${p.pair}`) : null));
+    });
+    const bar = h('div', { class: 'bar', style: { margin: '0 0 8px' } }, btn('All', () => { g.optional_points.forEach((p) => selected.add(p.name)); sync(); }), btn('None', () => { selected.clear(); sync(); }),
+      note(` ${g.purpose}: ${g.mandatory_1815} mandatory points are served in any case; these are the group's optional ones.`));
+    dialog({ title: `${g.purpose}: optional points`, width: 820, body: h('div', {}, bar, h('div', { style: { maxHeight: '420px', overflow: 'auto' } }, ...rows)),
+      actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Use these', primary: true, onClick: (c) => {
+        form.optional[g.key] = selected; if (selected.size) form.chosen[g.key] = true;
+        if (selected.size !== g.optional) form.allOptional = false;
+        renderGroups(); refreshCounts(); c(); } }] });
+  };
+  const groupsArea = h('div', {});
+  const sections = [['functions', 'Functions', 'the DER functions of 1815.2: each brings its mandatory points, and the optional points chosen for it'],
+    ['extensions', 'Extensions', 'vendor and experimental areas']];
+  const groupRow = (g) => {
+    const chosen = checkbox(!!form.chosen[g.key], (v) => { form.chosen[g.key] = v; if (v && form.allOptional) form.optional[g.key] = new Set(g.optional_points.map((p) => p.name)); if (!v) delete form.optional[g.key]; renderGroups(); refreshCounts(); renderCapabilities(); });
+    const button = btn(optionalLabel(g), () => optionalDialog(g)); optionalButtons[g.key] = button;
     return h('div', { class: 'fgroup', style: { display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: '6px 10px', alignItems: 'center', padding: '2px 0' } },
-      h('label', { class: 'chk' }, chosen, h('span', {}, g.purpose)),
-      h('span', { class: 'note' }, `${g.mandatory_1815} mandatory · ${g.optional} optional${g.description ? ' · ' + g.description : ''}`),
-      h('label', { class: 'chk', title: 'include this group\'s optional points too' }, optional, h('span', { class: 'note' }, 'optional too')));
-  });
-  const composeBody = h('div', {},
-    h('div', { style: { margin: '6px 0' } }, h('label', { class: 'chk' }, checkbox(false, (v) => { form.include_optional = v; refreshCounts(); }), h('span', {}, 'include the optional points of every chosen group'))),
-    ...sections.filter(([key]) => catalog.groups.some((g) => g.section === key)).map(([key, label, tip]) =>
-      section(label, () => h('div', {}, ...groupRows(key)), { collapsed: true, open: key === 'functions', note: tip })));
+      h('label', { class: 'chk' }, chosen, h('span', {}, g.purpose, g.references_curves ? note(' · uses curves') : null)),
+      h('span', { class: 'note' }, `${g.mandatory_1815} mandatory${g.description ? ' · ' + g.description : ''}`), g.optional ? button : h('span', { class: 'note' }, 'no optional points'));
+  };
+  const openSections = {};
+  const renderGroups = () => groupsArea.replaceChildren(
+    h('div', { style: { margin: '6px 0' } }, h('label', { class: 'chk' }, checkbox(form.allOptional, (v) => {
+      form.allOptional = v;
+      for (const g of groups) if (form.chosen[g.key]) form.optional[g.key] = v ? new Set(g.optional_points.map((p) => p.name)) : new Set();
+      renderGroups(); refreshCounts(); }), h('span', {}, 'include every optional point of the chosen groups'), note(' (sets each group\'s choice; a group can still be narrowed afterwards)'))),
+    ...sections.filter(([key]) => groups.some((g) => g.section === key)).map(([key, label, tip]) =>
+      section(label, () => h('div', {}, ...groups.filter((g) => g.section === key).map(groupRow)), { collapsed: true, open: openSections[key] ?? key === 'functions', note: tip })));
+  groupsArea.addEventListener('click', (e) => { const head = e.target.closest('.rsec.col > h5'); if (head) { const label = head.textContent.trim().split(' · ')[0]; const entry = sections.find(([, l]) => label.startsWith(l)); if (entry) openSections[entry[0]] = !head.nextSibling.classList.contains('hidden'); } });
+
+  // ---- capabilities: sized, not ticked
+  const capabilities = h('div', {});
+  const openCaps = { schedules: false, equipment: false };     // re-rendering must not fold a section the user opened
+  capabilities.addEventListener('click', (e) => { const head = e.target.closest('.rsec.col > h5'); if (!head) return; const wrap = head.closest('.cap-schedules, .cap-equipment'); if (wrap) openCaps[wrap.className.replace('cap-', '')] = !head.nextSibling.classList.contains('hidden'); });
+  const num = (value, placeholder, onChange, width = '80px') => input(value, { num: true, width, placeholder, onChange });
+  const renderCapabilities = () => {
+    const referenced = curvesReferenced();
+    const served = curvesServed();
+    const pairsFloor = floor(curvesCap.pairs_floor);
+    const curveBody = h('div', { class: 'grid kv1' },
+      h('span', { class: 'k' }, 'Needed by'), h('span', {}, referenced.length ? referenced.join(', ') : h('span', { class: 'note' }, 'no chosen function references a curve')),
+      h('span', { class: 'k' }, 'Serve the buffer'), h('label', { class: 'chk' }, checkbox(served, (v) => { form.curves.serve = v; renderCapabilities(); refreshCounts(); }),
+        h('span', { class: 'note' }, form.curves.serve === null ? (referenced.length ? 'yes, because a chosen function uses curves' : 'not until a chosen function uses curves') : form.curves.serve ? 'yes' : 'no' + (referenced.length ? ' · the functions above cannot be given curves' : ''))),
+      ...(served ? [
+        h('span', { class: 'k' }, 'Pairs per curve ', info(`X/Y pairs the edit buffer exposes, 1 to ${curvesCap.pairs_max || 100}. The conformance level makes the first ${pairsFloor || 'none'} mandatory; fewer cannot be served.`)),
+        h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, num(form.curves.pairs, String(pairsFloor || 4), (v) => { form.curves.pairs = v; refreshCounts(); }), note(`floor ${pairsFloor}`)),
+        h('span', { class: 'k' }, 'Curves stored ', info('How many curves the outstation keeps behind the buffer, selected by index. The point map has no point for it; it is recorded on the device for the served role to honour.')),
+        num(form.curves.stored, '4', (v) => (form.curves.stored = v))] : []));
+    const scheduleBodies = scheduleAreas.map((area) => {
+      const sel = form.schedules[area.key];
+      const heldFloor = floor(area.blocks_floor), entriesFloor = floor(area.entries_floor);
+      return h('div', { class: 'grid kv1', style: { marginTop: '6px' } },
+        h('span', { class: 'k' }, area.label), h('label', { class: 'chk' }, checkbox(sel.serve, (v) => { sel.serve = v; renderCapabilities(); refreshCounts(); }), h('span', { class: 'note' }, sel.serve ? 'served' : (heldFloor ? `not served · the conformance level makes ${heldFloor} schedules mandatory, so they are in the core anyway` : 'not served'))),
+        ...(sel.serve ? [
+          h('span', { class: 'k' }, 'Schedules held ', info(`Status blocks served, 1 to ${area.blocks_max}; floor ${heldFloor} at this conformance level.`)), h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, num(sel.held, String(heldFloor || 4), (v) => { sel.held = v; refreshCounts(); }), note(`floor ${heldFloor}`)),
+          h('span', { class: 'k' }, 'Entries per schedule ', info(`Points of the edit buffer, 1 to ${area.entries_max}; floor ${entriesFloor}.`)), h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, num(sel.entries, String(entriesFloor || 10), (v) => { sel.entries = v; refreshCounts(); }), note(`floor ${entriesFloor}`))] : []));
+    });
+    const equipmentBody = h('div', {}, ...equipment.map((e) => h('div', { class: 'eqblock', style: { padding: '2px 0' } }, h('label', { class: 'chk' }, checkbox(!!form.equipment[e.key], (v) => { form.equipment[e.key] = v; refreshCounts(); }), h('span', {}, e.label), note(` · ${e.points} points, one instance`)))));
+    capabilities.replaceChildren(
+      h('div', { class: 'cap-curves' }, section('Curves', curveBody, { collapsed: true, open: true, note: 'one edit buffer the master fills, referenced by index from the functions' })),
+      h('div', { class: 'cap-schedules' }, section('Schedules', h('div', {}, ...scheduleBodies), { collapsed: true, open: openCaps.schedules, note: 'an edit buffer and a status block per stored schedule; a capability of the device, not of a function' })),
+      h('div', { class: 'cap-equipment' }, section('Equipment blocks', equipmentBody, { collapsed: true, open: openCaps.equipment, note: 'repeated per meter, DER unit, inverter or battery; the point list defines one instance of each' })));
+  };
+  renderGroups(); renderCapabilities(); refreshCounts();
+
+  const composeBody = h('div', {}, groupsArea, capabilities);
   const fileRow = h('div', {}, h('input', { type: 'file', accept: '.json,.csv', onChange: (e) => (form.file = e.target.files[0]) }),
     note(' An IEEE 1815.2 profile (JSON) or a dnp3 registry (CSV with AI_/AO_/BI_/BO_/CTR_ point names). Taken as given, then checked against the standard for the conformance chosen.'));
   const sourceArea = h('div', {});
   const renderSource = () => sourceArea.replaceChildren(form.source === 'compose' ? composeBody : fileRow);
-  renderSource(); refreshCounts();
+  renderSource();
   const what = h('div', {},
     h('div', { class: 'grid kv1' },
       h('span', { class: 'k' }, 'Conformance ', info('What the outstation claims: its mandatory points are always served and the result is checked for them. none: only what is chosen below.')),
-      radios('serve-conf', form.conformance, catalog.conformance.map((c) => [c.key, `${c.label}${c.points ? ` (${c.points} points)` : ''}`]), (v) => { form.conformance = v; refreshCounts(); }),
+      radios('serve-conf', form.conformance, catalog.conformance.map((c) => [c.key, `${c.label}${c.points ? ` (${c.points} points)` : ''}`]), (v) => { form.conformance = v; renderCapabilities(); refreshCounts(); }),
       h('span', { class: 'k' }, 'Points'), radios('serve-src', form.source, [['compose', 'composed from the standard'], ['file', 'from a profile or registry file']], (v) => { form.source = v; renderSource(); })),
     sourceArea, h('div', { style: { marginTop: '6px' } }, counts));
   const becomes = h('div', { class: 'grid kv1' },
@@ -522,7 +606,7 @@ async function servedOutstationDialog() {
     h('span', { class: 'k' }, 'Registry name'), input('', { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
   const body = h('div', {}, h('div', { class: 'steps' }, h('span', { class: 'on' }, '1 Points'), h('span', {}, '2 Review')),
     h('div', { class: 'two', style: { gap: '24px' } }, h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it serves'), what), h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it becomes'), becomes)));
-  const close = dialog({ title: 'Serve an IEEE 1815.2 outstation', width: 980, body, actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Compose and review ▸', primary: true, onClick: async () => {
+  const close = dialog({ title: 'Serve an IEEE 1815.2 outstation', width: 1040, body, actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Compose and review ▸', primary: true, onClick: async () => {
     if (!form.topic) return toast('a topic is required', 'err');
     const options = { topic: form.topic, publish: form.publish, role: 'server', conformance: form.conformance, validate: true };
     if (form.bind_host) options.bind_host = form.bind_host.trim();
@@ -532,9 +616,15 @@ async function servedOutstationDialog() {
     if (form.interval) options.interval = Number(form.interval);
     if (form.registry_name) options.registry_name = form.registry_name;
     if (form.source === 'compose') {
-      const functions = catalog.groups.filter((g) => form.chosen[g.key]).map((g) => ({ key: g.key, optional: !!(form.optional[g.key] || form.include_optional) }));
-      if (!functions.length && form.conformance === 'none') return toast('choose a conformance level or at least one function group', 'err');
-      options.compose = { functions, include_optional: form.include_optional };
+      const functions = groups.filter((g) => form.chosen[g.key]).map((g) => {
+        const chosen = form.optional[g.key] ? [...form.optional[g.key]] : [];
+        return { key: g.key, optional: chosen.length === g.optional && g.optional > 0 ? true : chosen };
+      });
+      const schedules = Object.fromEntries(scheduleAreas.filter((a) => form.schedules[a.key].serve).map((a) => [a.key, { held: Number(form.schedules[a.key].held) || 0, entries: Number(form.schedules[a.key].entries) || 0 }]));
+      const equipmentKeys = equipment.filter((e) => form.equipment[e.key]).map((e) => e.key);
+      if (!functions.length && form.conformance === 'none' && !Object.keys(schedules).length && !equipmentKeys.length) return toast('choose a conformance level, a function group, schedules or an equipment block', 'err');
+      const curves = curvesServed() ? { pairs: Number(form.curves.pairs) || 0, ...(form.curves.stored ? { stored: Number(form.curves.stored) } : {}) } : false;
+      options.compose = { functions, curves, schedules, equipment: equipmentKeys };
     } else {
       if (!form.file) return toast('choose a profile or registry file', 'err');
       const text = await form.file.text();

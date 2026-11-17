@@ -259,14 +259,20 @@ def make_fake_vui() -> FastAPI:
             return {'matrix/SunSpec/client>matrix/DNP3/served': {'messages': 12, 'writes': 3, 'publishes': 0, 'points_written': 6, 'points_skipped': 18, 'points_refused': 0,
                                                               'transform_errors': 0, 'last_message': 1793000000.0, 'last_write': 1793000000.0, 'last_error': None, 'enabled': True, 'drifted': {}}}
         if method == 'dnp3_functions':
+            opt = lambda names: [{'name': n, 'uid': f'X.{n}', 'description': f'optional {n}', 'pair': p} for n, p in names]  # noqa: E731
             return {'conformance': [{'key': '1815', 'label': 'IEEE 1815.2 mandatory points', 'points': 1079}, {'key': '1547', 'label': 'IEEE 1547 mandatory subset', 'points': 135},
                                     {'key': 'none', 'label': 'no conformance claimed', 'points': 0}],
-                    'groups': [{'key': 'volt_var', 'purpose': 'Volt-Var', 'section': 'functions', 'points': 42, 'mandatory_1815': 27, 'mandatory_1547': 6, 'optional': 15, 'description': 'logical node DVVR'},
-                               {'key': 'freq_watt', 'purpose': 'Freq-Watt', 'section': 'functions', 'points': 59, 'mandatory_1815': 18, 'mandatory_1547': 13, 'optional': 41, 'description': 'logical nodes DHFW1, DHFW2'},
-                               {'key': 'scheduling', 'purpose': 'Scheduling', 'section': 'scheduling', 'points': 729, 'mandatory_1815': 169, 'mandatory_1547': 0, 'optional': 560, 'description': 'logical node FSCHn'},
-                               {'key': 'curve', 'purpose': 'Curve', 'section': 'curves', 'points': 207, 'mandatory_1815': 47, 'mandatory_1547': 14, 'optional': 160, 'description': 'logical node FMARn'},
-                               {'key': 'meter_equipment_block', 'purpose': 'Meter equipment block', 'section': 'equipment', 'points': 66, 'mandatory_1815': 0, 'mandatory_1547': 0, 'optional': 66, 'description': 'logical node HM1MMTR'},
-                               {'key': 'vendor', 'purpose': 'Vendor', 'section': 'extensions', 'points': 4, 'mandatory_1815': 0, 'mandatory_1547': 0, 'optional': 4, 'description': ''}]}
+                    'groups': [{'key': 'volt_var', 'purpose': 'Volt-Var', 'section': 'functions', 'points': 30, 'mandatory_1815': 27, 'mandatory_1547': 6, 'optional': 3, 'description': 'logical node DVVR', 'references_curves': True,
+                                'optional_points': opt([('AI_291', 'AO_213'), ('AO_213', 'AI_291'), ('AI_294', None)])},
+                               {'key': 'freq_watt', 'purpose': 'Freq-Watt', 'section': 'functions', 'points': 20, 'mandatory_1815': 18, 'mandatory_1547': 13, 'optional': 2, 'description': 'logical nodes DHFW1, DHFW2', 'references_curves': False,
+                                'optional_points': opt([('AI_270', None), ('AI_271', None)])},
+                               {'key': 'constant_pf', 'purpose': 'Constant PF', 'section': 'functions', 'points': 8, 'mandatory_1815': 8, 'mandatory_1547': 6, 'optional': 0, 'description': 'logical node DFPF', 'references_curves': False, 'optional_points': []},
+                               {'key': 'vendor', 'purpose': 'Vendor', 'section': 'extensions', 'points': 4, 'mandatory_1815': 0, 'mandatory_1547': 0, 'optional': 4, 'description': '', 'references_curves': False,
+                                'optional_points': opt([('AI_65000', None), ('AI_65001', None), ('AI_65002', None), ('AI_65003', None)])}],
+                    'curves': {'header_points': 11, 'pairs_max': 100, 'pairs_floor': {'1815': 20, '1547': 4, 'none': 0}, 'points_per_pair': 4, 'referenced_by': {'volt_var': ['DVVR.VVArCrv']}},
+                    'schedules': [{'key': 'schedules', 'label': 'Schedules', 'header_points': 40, 'entries_max': 100, 'blocks_max': 100, 'entries_floor': {'1815': 20, '1547': 0, 'none': 0}, 'blocks_floor': {'1815': 20, '1547': 0, 'none': 0}, 'points_per_entry': 8, 'points_per_block': 3},
+                                  {'key': 'bc_schedules', 'label': 'Legacy (BC) schedules', 'header_points': 37, 'entries_max': 100, 'blocks_max': 100, 'entries_floor': {'1815': 20, '1547': 0, 'none': 0}, 'blocks_floor': {'1815': 20, '1547': 0, 'none': 0}, 'points_per_entry': 4, 'points_per_block': 3}],
+                    'equipment': [{'key': 'meter', 'label': 'Meter', 'points': 66, 'instances_defined': 1}, {'key': 'inverter', 'label': 'Inverter', 'points': 81, 'instances_defined': 1}]}
         if method == 'discover' and body['args'][0] == 'dnp3' and (body['args'][1] if len(body.get('args', [])) > 1 else {}).get('role') == 'server':
             options = body['args'][1]
             topic = options.get('topic', 'site1/served')

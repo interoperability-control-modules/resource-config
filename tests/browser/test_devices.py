@@ -328,21 +328,61 @@ def test_discover_dnp3_server_role_asks_for_a_bind_host(ui):
 
 def test_served_outstation_is_composed_from_the_standard_and_reviewed(ui):
     """A served IEEE 1815.2 outstation is not discovered: its points are chosen. "+ Device" offers the builder; it shows
-    the conformance cores and the function groups with their counts, sends the composition to the service with the
-    server role and the bind host, and the result is reviewed and staged like a discovery."""
+    the conformance cores and the function groups with their counts, optional points are chosen one by one per group,
+    curves follow the chosen functions, schedules and equipment blocks are sized, and the composition goes to the service
+    with the server role and the bind host; the result is reviewed and staged like a discovery."""
     ui.go('#/devices')
     ui.button('+ Device').click()
     ui.dialog.locator('label.chk', has_text='composed from the standard').locator('input.rad').check()
     dialog = ui.dialog
     expect(dialog.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')
     expect(dialog).to_contain_text('IEEE 1815.2 mandatory points (1079 points)')
-    expect(dialog.locator('.fgroup', has_text='Volt-Var')).to_contain_text('27 mandatory · 15 optional')
-    expect(dialog.locator('.fgroup', has_text='Scheduling')).to_have_count(0)          # the bulk sections start collapsed
+    volt_var = dialog.locator('.fgroup', has_text='Volt-Var')
+    expect(volt_var).to_contain_text('27 mandatory')
+    expect(volt_var).to_contain_text('uses curves')
+    expect(ui.button('optional points ▸ 0 of 3', volt_var)).to_be_visible()
+    expect(dialog.locator('.fgroup', has_text='Constant PF')).to_contain_text('no optional points')
+    expect(dialog.locator('.fgroup', has_text='Vendor')).to_have_count(0)                 # extensions start collapsed
+    # curves follow the functions: nothing until a curve-using function is chosen
+    curves = dialog.locator('.cap-curves')
+    expect(curves).to_contain_text('no chosen function references a curve')
     dialog.locator('label.chk', has_text='IEEE 1547 mandatory subset').locator('input.rad').check()
-    dialog.locator('.fgroup', has_text='Volt-Var').locator('input.box').first.check()
-    freq = dialog.locator('.fgroup', has_text='Freq-Watt')
-    freq.locator('input.box').first.check()
-    freq.locator('input.box').nth(1).check()                                             # its optional points too
+    volt_var.locator('input.box').check()
+    curves = dialog.locator('.cap-curves')
+    expect(curves).to_contain_text('Volt-Var')
+    expect(curves).to_contain_text('yes, because a chosen function uses curves')
+    expect(curves).to_contain_text('floor 4')
+    curves.locator('input[placeholder="4"]').nth(0).fill('10')                              # pairs per curve
+    ui.page.keyboard.press('Tab')
+    curves.locator('input[placeholder="4"]').nth(1).fill('3')                               # curves stored
+    ui.page.keyboard.press('Tab')
+    # optional points of Volt-Var, one by one; a pair is ticked as one
+    ui.button('optional points ▸ 0 of 3', dialog.locator('.fgroup', has_text='Volt-Var')).click()
+    sub = ui.page.locator('.dialog').last
+    expect(sub.locator('h4')).to_have_text('Volt-Var: optional points')
+    expect(sub.locator('.optpt')).to_have_count(3)
+    point = lambda name: sub.locator('.optpt', has=ui.page.locator('label.chk > .mono', has_text=name))  # noqa: E731  (the description of a partner names it too)
+    point('AI_291').locator('input.box').check()
+    expect(point('AO_213').locator('input.box')).to_be_checked()                              # its read-back partner
+    ui.button('Use these', sub).click()
+    expect(ui.button('optional points ▸ 2 of 3', dialog.locator('.fgroup', has_text='Volt-Var'))).to_be_visible()
+    # Freq-Watt with every optional point, through the group's own dialog
+    dialog.locator('.fgroup', has_text='Freq-Watt').locator('input.box').check()
+    ui.button('optional points ▸ 0 of 2', dialog.locator('.fgroup', has_text='Freq-Watt')).click()
+    sub = ui.page.locator('.dialog').last
+    ui.button('All', sub).click()
+    ui.button('Use these', sub).click()
+    expect(ui.button('optional points ▸ 2 of 2', dialog.locator('.fgroup', has_text='Freq-Watt'))).to_be_visible()
+    # schedules and an equipment block, sized
+    dialog.locator('.cap-schedules h5').click()
+    schedules = dialog.locator('.cap-schedules')
+    schedules.locator('.grid.kv1').nth(0).locator('input.box').check()            # the first area, Schedules (the second is the legacy BC area)
+    schedules.locator('input[placeholder="4"]').fill('6')
+    ui.page.keyboard.press('Tab')
+    schedules.locator('input[placeholder="10"]').fill('12')
+    ui.page.keyboard.press('Tab')
+    dialog.locator('.cap-equipment h5').click()
+    dialog.locator('.eqblock', has_text='Meter').locator('input.box').check()
     expect(dialog).to_contain_text('2 function groups chosen')
     dialog.locator('input[placeholder="site1/feeder1/der_outstation"]').fill('site9/served_1815')
     ui.page.keyboard.press('Tab')
@@ -356,17 +396,49 @@ def test_served_outstation_is_composed_from_the_standard_and_reviewed(ui):
     assert body['protocol'] == 'dnp3'
     options = body['options']
     assert options['role'] == 'server' and options['conformance'] == '1547' and options['bind_host'] == '127.0.0.1' and options['port'] == 20001
-    assert options['compose'] == {'functions': [{'key': 'volt_var', 'optional': False}, {'key': 'freq_watt', 'optional': True}], 'include_optional': False}
+    compose = options['compose']
+    assert compose['functions'] == [{'key': 'volt_var', 'optional': ['AI_291', 'AO_213']}, {'key': 'freq_watt', 'optional': True}]
+    assert compose['curves'] == {'pairs': 10, 'stored': 3}
+    assert compose['schedules'] == {'schedules': {'held': 6, 'entries': 12}} and compose['equipment'] == ['meter']
     review = ui.dialog
     expect(review.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')
     expect(review.locator('.steps .on')).to_have_text('2 Review')
     expect(review).to_contain_text('composed from IEEE 1815.2')
-    expect(review).to_contain_text('groups volt_var, freq_watt')
     expect(review.locator('td', has_text='devices/site9/served_1815')).to_be_visible()
     ui.button('Add to pending changes ▸', review).click()
     expect(ui.toast('added to the pending set')).to_be_visible()
     expect(ui.page.locator('#tabs .pill')).to_have_text('3')
     ui.button('Discard all').click()
+
+
+def test_served_outstation_include_all_optional_sets_each_group(ui):
+    """The shortcut is visible in the groups: ticking it fills every chosen group's choice, the buttons say so, and a
+    group narrowed afterwards clears the shortcut."""
+    ui.go('#/devices?serve=1815')
+    dialog = ui.dialog
+    dialog.locator('.fgroup', has_text='Volt-Var').locator('input.box').check()
+    dialog.locator('label.chk', has_text='include every optional point').locator('input.box').check()
+    expect(ui.button('optional points ▸ 3 of 3', dialog.locator('.fgroup', has_text='Volt-Var'))).to_be_visible()
+    dialog.locator('.fgroup', has_text='Freq-Watt').locator('input.box').check()                # chosen later: filled too
+    expect(ui.button('optional points ▸ 2 of 2', dialog.locator('.fgroup', has_text='Freq-Watt'))).to_be_visible()
+    ui.button('optional points ▸ 3 of 3', dialog.locator('.fgroup', has_text='Volt-Var')).click()
+    sub = ui.page.locator('.dialog').last
+    sub.locator('.optpt', has=ui.page.locator('label.chk > .mono', has_text='AI_294')).locator('input.box').uncheck()
+    ui.button('Use these', sub).click()
+    expect(ui.button('optional points ▸ 2 of 3', dialog.locator('.fgroup', has_text='Volt-Var'))).to_be_visible()
+    expect(dialog.locator('label.chk', has_text='include every optional point').locator('input.box')).not_to_be_checked()
+    dialog.locator('label.chk', has_text='no conformance claimed').locator('input.rad').check()
+    curves = dialog.locator('.cap-curves')
+    curves.locator('input.box').uncheck()                                                        # refuse the buffer Volt-Var needs
+    expect(curves).to_contain_text('the functions above cannot be given curves')
+    dialog.locator('input[placeholder="site1/feeder1/der_outstation"]').fill('site9/served_opt')
+    ui.page.keyboard.press('Tab')
+    with ui.page.expect_request(lambda r: r.url.endswith('/api/discover') and r.method == 'POST') as sent:
+        ui.button('Compose and review ▸', dialog).click()
+    compose = sent.value.post_data_json['options']['compose']
+    assert compose['functions'] == [{'key': 'volt_var', 'optional': ['AI_291', 'AO_213']}, {'key': 'freq_watt', 'optional': True}]
+    assert compose['curves'] is False and compose['schedules'] == {} and compose['equipment'] == []
+    ui.page.keyboard.press('Escape')
 
 
 def test_served_outstation_builder_takes_a_registry_file_instead(ui):
