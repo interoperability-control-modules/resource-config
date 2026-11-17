@@ -10,6 +10,10 @@ const DEVICE_FIELDS = ['registry_config', 'interval', 'polling_group', 'group', 
   'publish_depth_first_single', 'publish_breadth_first_single', 'all_publish_interval', 'equipment_specific_fields', 'driver_config', 'driver_type', 'driver_role', 'heart_beat_point'];
 
 export function render({ side, main, ctx, params }) {
+  if (params.serve === '1815' && !document.querySelector('.dialog')) {   // #/devices?serve=1815: the served-outstation builder, once
+    delete params.serve;
+    servedOutstationDialog();
+  }
   if (params.discover && !document.querySelector('.dialog')) {   // #/devices?discover=1 opens the dialog once; the flag leaves the route so later renders do not reopen it
     delete params.discover;
     const rest = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
@@ -310,12 +314,15 @@ function addDevice() {
       : form.source === 'file' ? h('div', {}, file, h('div', { style: { marginTop: '6px' } }, nameInput), note('CSV or JSON, as the driver reads it; the name it is stored under in the driver\'s store.'))
       : note('an empty registry named after the topic, to fill in on the device\'s card'));
   renderRegistry();
-  dialog({ title: 'Add a device', body: h('div', {}, h('div', { class: 'grid kv1' },
+  let closeAdd = () => {};
+  closeAdd = dialog({ title: 'Add a device', body: h('div', {}, h('div', { class: 'grid kv1' },
+    h('span', { class: 'k' }, 'Kind'), radios('add-kind', 'registry', [['registry', 'a device, from a registry'], ['served_1815', 'an IEEE 1815.2 outstation this platform serves, composed from the standard']],
+      (v) => { if (v === 'served_1815') { closeAdd(); servedOutstationDialog(); } }),
     h('span', { class: 'k' }, 'Topic'), segmentsInput([], { separator: '/', onChange: (v) => (form.topic = v.join('/')) }),
     h('span', { class: 'k' }, 'Driver type'), select(form.driver_type, Object.keys((state.catalog || {}).interfaces || {}).map((i) => [i, i]), { onChange: (v) => (form.driver_type = v), width: '200px' }),
     h('span', { class: 'k' }, 'Registry'), radios('add-registry', form.source, [['file', 'from a file'], ...(existing.length ? [['existing', 'an existing registry']] : []), ['empty', 'empty, to fill in']], (v) => { form.source = v; renderRegistry(); }),
     h('span', { class: 'k' }), registryRow),
-    note('Creates the device entry and its registry; the remote settings are edited next. Discover does the same from a scan of the device, with its format and resource.')),
+    note('Creates the device entry and its registry; the remote settings are edited next, and a resource is declared from the card. Discover does all of it from a scan of the device.')),
     actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Create', primary: true, onClick: async (close) => {
       if (!form.topic) return toast('a topic is required', 'err');
       const chosen = file.files && file.files[0];
@@ -459,7 +466,87 @@ function discoverDialog() {
   } }] });
 }
 
-function reviewDialog(result, form) {
+// A served IEEE 1815.2 outstation (design: nothing is discovered; the points are what we decide to serve). The standard
+// fixes what every index means, so the choice is which indexes: a conformance core, function groups and their optional
+// points, with output/read-back pairs kept together; or a file (profile or registry) checked against the standard. The
+// service composes, validates and returns the same pending set Discover does: registry, device entry, format, transforms
+// and the canonical resource.
+async function servedOutstationDialog() {
+  let catalog;
+  try { catalog = await api.dnp3Functions(); } catch (e) { return toast(`the IEEE 1815.2 catalog is not available: ${e.message}`, 'err'); }
+  const form = { topic: '', bind_host: '', port: '', master_id: '', outstation_id: '', conformance: '1815', source: 'compose', include_optional: false,
+    chosen: {}, optional: {}, publish: 'all', interval: '', registry_name: '', file: null };
+  const sections = [['functions', 'Functions', 'the DER functions of 1815.2: each brings its mandatory points, and its optional ones when asked'],
+    ['scheduling', 'Scheduling', 'schedules and their blocks: most of the standard\'s points, rarely all needed'],
+    ['curves', 'Curves', 'curve storage shared by the curve-based functions: how many curves and points a device holds'],
+    ['equipment', 'Equipment blocks', 'repeated blocks per meter, inverter, battery or DER unit'],
+    ['extensions', 'Extensions', 'vendor and experimental areas']];
+  const counts = h('span', { class: 'note' });
+  const refreshCounts = () => {
+    const core = (catalog.conformance.find((c) => c.key === form.conformance) || {}).points || 0;
+    const groups = catalog.groups.filter((g) => form.chosen[g.key]);
+    const extra = groups.reduce((n, g) => n + g.mandatory_1815 + g.mandatory_1547 + ((form.optional[g.key] || form.include_optional) ? g.optional : 0), 0);
+    counts.textContent = `about ${core + extra} points before pairing: ${core} in the conformance core, ${groups.length} function group${groups.length === 1 ? '' : 's'} chosen`;
+  };
+  const groupRows = (section) => catalog.groups.filter((g) => g.section === section).map((g) => {
+    const chosen = checkbox(!!form.chosen[g.key], (v) => { form.chosen[g.key] = v; refreshCounts(); });
+    const optional = checkbox(!!form.optional[g.key], (v) => { form.optional[g.key] = v; refreshCounts(); });
+    return h('div', { class: 'fgroup', style: { display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: '6px 10px', alignItems: 'center', padding: '2px 0' } },
+      h('label', { class: 'chk' }, chosen, h('span', {}, g.purpose)),
+      h('span', { class: 'note' }, `${g.mandatory_1815} mandatory · ${g.optional} optional${g.description ? ' · ' + g.description : ''}`),
+      h('label', { class: 'chk', title: 'include this group\'s optional points too' }, optional, h('span', { class: 'note' }, 'optional too')));
+  });
+  const composeBody = h('div', {},
+    h('div', { style: { margin: '6px 0' } }, h('label', { class: 'chk' }, checkbox(false, (v) => { form.include_optional = v; refreshCounts(); }), h('span', {}, 'include the optional points of every chosen group'))),
+    ...sections.filter(([key]) => catalog.groups.some((g) => g.section === key)).map(([key, label, tip]) =>
+      section(label, () => h('div', {}, ...groupRows(key)), { collapsed: true, open: key === 'functions', note: tip })));
+  const fileRow = h('div', {}, h('input', { type: 'file', accept: '.json,.csv', onChange: (e) => (form.file = e.target.files[0]) }),
+    note(' An IEEE 1815.2 profile (JSON) or a dnp3 registry (CSV with AI_/AO_/BI_/BO_/CTR_ point names). Taken as given, then checked against the standard for the conformance chosen.'));
+  const sourceArea = h('div', {});
+  const renderSource = () => sourceArea.replaceChildren(form.source === 'compose' ? composeBody : fileRow);
+  renderSource(); refreshCounts();
+  const what = h('div', {},
+    h('div', { class: 'grid kv1' },
+      h('span', { class: 'k' }, 'Conformance ', info('What the outstation claims: its mandatory points are always served and the result is checked for them. none: only what is chosen below.')),
+      radios('serve-conf', form.conformance, catalog.conformance.map((c) => [c.key, `${c.label}${c.points ? ` (${c.points} points)` : ''}`]), (v) => { form.conformance = v; refreshCounts(); }),
+      h('span', { class: 'k' }, 'Points'), radios('serve-src', form.source, [['compose', 'composed from the standard'], ['file', 'from a profile or registry file']], (v) => { form.source = v; renderSource(); })),
+    sourceArea, h('div', { style: { marginTop: '6px' } }, counts));
+  const becomes = h('div', { class: 'grid kv1' },
+    h('span', { class: 'k' }, 'Topic ', info("Free-form. It names the device entry and the resource's RPC topic; with devices/ in front it is the UAI of the resource.")), input('', { mono: true, width: '100%', placeholder: 'site1/feeder1/der_outstation', onChange: (v) => (form.topic = v.trim().replace(/^\/|\/$/g, '')) }),
+    h('span', { class: 'k' }, 'Bind host ', info('The interface the outstation listens on for the external master; 0.0.0.0 is every interface.')), input('', { mono: true, width: '100%', placeholder: '0.0.0.0', onChange: (v) => (form.bind_host = v) }),
+    h('span', { class: 'k' }, 'Port'), input('', { num: true, width: '90px', placeholder: '20000', onChange: (v) => (form.port = v) }),
+    h('span', { class: 'k' }, 'Master id ', info('The DNP3 link address of the external master that polls this outstation.')), input('', { num: true, width: '90px', placeholder: '2', onChange: (v) => (form.master_id = v) }),
+    h('span', { class: 'k' }, 'Outstation id ', info('The DNP3 link address this outstation answers to.')), input('', { num: true, width: '90px', placeholder: '1', onChange: (v) => (form.outstation_id = v) }),
+    h('span', { class: 'k' }, 'Publishes'), radios('serve-pub', form.publish, [['all', 'all'], ['multi', 'multi']], (v) => (form.publish = v)),
+    h('span', { class: 'k' }, 'Interval'), h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, input('', { num: true, width: '90px', placeholder: '60', onChange: (v) => (form.interval = v) }), note('s')),
+    h('span', { class: 'k' }, 'Registry name'), input('', { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
+  const body = h('div', {}, h('div', { class: 'steps' }, h('span', { class: 'on' }, '1 Points'), h('span', {}, '2 Review')),
+    h('div', { class: 'two', style: { gap: '24px' } }, h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it serves'), what), h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it becomes'), becomes)));
+  const close = dialog({ title: 'Serve an IEEE 1815.2 outstation', width: 980, body, actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Compose and review ▸', primary: true, onClick: async () => {
+    if (!form.topic) return toast('a topic is required', 'err');
+    const options = { topic: form.topic, publish: form.publish, role: 'server', conformance: form.conformance, validate: true };
+    if (form.bind_host) options.bind_host = form.bind_host.trim();
+    if (form.port) options.port = Number(form.port);
+    if (form.master_id !== '') options.master_id = Number(form.master_id);
+    if (form.outstation_id !== '') options.outstation_id = Number(form.outstation_id);
+    if (form.interval) options.interval = Number(form.interval);
+    if (form.registry_name) options.registry_name = form.registry_name;
+    if (form.source === 'compose') {
+      const functions = catalog.groups.filter((g) => form.chosen[g.key]).map((g) => ({ key: g.key, optional: !!(form.optional[g.key] || form.include_optional) }));
+      if (!functions.length && form.conformance === 'none') return toast('choose a conformance level or at least one function group', 'err');
+      options.compose = { functions, include_optional: form.include_optional };
+    } else {
+      if (!form.file) return toast('choose a profile or registry file', 'err');
+      const text = await form.file.text();
+      if (form.file.name.toLowerCase().endsWith('.csv') || !text.trim().startsWith('{')) options.registry_csv = text; else options.profile_json = text;
+    }
+    toast('composing…');
+    try { const result = await api.discover('dnp3', options); close(); reviewDialog(result, { protocol: 'dnp3', role: 'server', publish: form.publish }, 'Serve an IEEE 1815.2 outstation'); }
+    catch (e) { toast(`composition failed: ${e.message}`, 'err'); }
+  } }] });
+}
+
+function reviewDialog(result, form, title = 'Discover a device') {
   const entries = result.entries || [];
   const registry = entries.find((e) => e.type === 'csv');
   const rows = (registry && registry.data) || [];
@@ -468,7 +555,7 @@ function reviewDialog(result, form) {
   const identity = Object.entries(result.identity || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
   const summary = h('div', { class: 'note', style: { marginBottom: '8px' } }, identity ? `${identity} · ` : '', result.models ? `models ${result.models.join(', ')} · ` : '', `${result.points ?? rows.length} points`);
   if (result.remote_id) summary.append(' · device UAI ', uai(result.remote_id, { size: 'small' }));
-  dialog({ title: 'Discover a device', width: 900, body: h('div', {},
+  dialog({ title, width: 900, body: h('div', {},
     h('div', { class: 'steps' }, h('span', {}, `1 Source · ${form.protocol} · ${result.source || ''} · ${form.role} · ${form.publish}`), h('span', { class: 'on' }, '2 Review')),
     summary,
     h('h3', {}, 'Will create as one pending set'),

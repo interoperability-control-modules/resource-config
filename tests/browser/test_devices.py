@@ -324,3 +324,66 @@ def test_discover_dnp3_server_role_asks_for_a_bind_host(ui):
     ui.button('Scan and review ▸', dialog).click()
     expect(ui.toast('choose a profile file')).to_be_visible()           # the address was not demanded of a served device
     ui.cancel()
+
+
+def test_served_outstation_is_composed_from_the_standard_and_reviewed(ui):
+    """A served IEEE 1815.2 outstation is not discovered: its points are chosen. "+ Device" offers the builder; it shows
+    the conformance cores and the function groups with their counts, sends the composition to the service with the
+    server role and the bind host, and the result is reviewed and staged like a discovery."""
+    ui.go('#/devices')
+    ui.button('+ Device').click()
+    ui.dialog.locator('label.chk', has_text='composed from the standard').locator('input.rad').check()
+    dialog = ui.dialog
+    expect(dialog.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')
+    expect(dialog).to_contain_text('IEEE 1815.2 mandatory points (1079 points)')
+    expect(dialog.locator('.fgroup', has_text='Volt-Var')).to_contain_text('27 mandatory · 15 optional')
+    expect(dialog.locator('.fgroup', has_text='Scheduling')).to_have_count(0)          # the bulk sections start collapsed
+    dialog.locator('label.chk', has_text='IEEE 1547 mandatory subset').locator('input.rad').check()
+    dialog.locator('.fgroup', has_text='Volt-Var').locator('input.box').first.check()
+    freq = dialog.locator('.fgroup', has_text='Freq-Watt')
+    freq.locator('input.box').first.check()
+    freq.locator('input.box').nth(1).check()                                             # its optional points too
+    expect(dialog).to_contain_text('2 function groups chosen')
+    dialog.locator('input[placeholder="site1/feeder1/der_outstation"]').fill('site9/served_1815')
+    ui.page.keyboard.press('Tab')
+    dialog.locator('input[placeholder="0.0.0.0"]').fill('127.0.0.1')
+    ui.page.keyboard.press('Tab')
+    dialog.locator('input[placeholder="20000"]').fill('20001')
+    ui.page.keyboard.press('Tab')
+    with ui.page.expect_request(lambda r: r.url.endswith('/api/discover') and r.method == 'POST') as sent:
+        ui.button('Compose and review ▸', dialog).click()
+    body = sent.value.post_data_json
+    assert body['protocol'] == 'dnp3'
+    options = body['options']
+    assert options['role'] == 'server' and options['conformance'] == '1547' and options['bind_host'] == '127.0.0.1' and options['port'] == 20001
+    assert options['compose'] == {'functions': [{'key': 'volt_var', 'optional': False}, {'key': 'freq_watt', 'optional': True}], 'include_optional': False}
+    review = ui.dialog
+    expect(review.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')
+    expect(review.locator('.steps .on')).to_have_text('2 Review')
+    expect(review).to_contain_text('composed from IEEE 1815.2')
+    expect(review).to_contain_text('groups volt_var, freq_watt')
+    expect(review.locator('td', has_text='devices/site9/served_1815')).to_be_visible()
+    ui.button('Add to pending changes ▸', review).click()
+    expect(ui.toast('added to the pending set')).to_be_visible()
+    expect(ui.page.locator('#tabs .pill')).to_have_text('3')
+    ui.button('Discard all').click()
+
+
+def test_served_outstation_builder_takes_a_registry_file_instead(ui):
+    ui.go('#/devices?serve=1815')
+    dialog = ui.dialog
+    expect(dialog.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')
+    dialog.locator('label.chk', has_text='from a profile or registry file').locator('input.rad').check()
+    dialog.locator('input[placeholder="site1/feeder1/der_outstation"]').fill('site9/served_file')
+    ui.page.keyboard.press('Tab')
+    ui.button('Compose and review ▸', dialog).click()
+    expect(ui.toast('choose a profile or registry file')).to_be_visible()
+    csv = 'point_name,volttron_point_name,object_group,variation,index,data_source\nDVVR.VVArCrv,AI_297,30,6,297,poll_once\n'
+    dialog.locator('input[type=file]').set_input_files({'name': 'dnp3_der_served.dnp3.csv', 'mimeType': 'text/csv', 'buffer': csv.encode()})
+    with ui.page.expect_request(lambda r: r.url.endswith('/api/discover') and r.method == 'POST') as sent:
+        ui.button('Compose and review ▸', dialog).click()
+    options = sent.value.post_data_json['options']
+    assert options['registry_csv'] == csv and 'compose' not in options and options['validate'] is True
+    expect(ui.dialog).to_contain_text('registry file')
+    ui.page.keyboard.press('Escape')
+    expect(ui.dialog).to_have_count(0)

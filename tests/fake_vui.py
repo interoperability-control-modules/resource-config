@@ -258,6 +258,29 @@ def make_fake_vui() -> FastAPI:
         if method == 'statistics':
             return {'matrix/SunSpec/client>matrix/DNP3/served': {'messages': 12, 'writes': 3, 'publishes': 0, 'points_written': 6, 'points_skipped': 18, 'points_refused': 0,
                                                               'transform_errors': 0, 'last_message': 1793000000.0, 'last_write': 1793000000.0, 'last_error': None, 'enabled': True, 'drifted': {}}}
+        if method == 'dnp3_functions':
+            return {'conformance': [{'key': '1815', 'label': 'IEEE 1815.2 mandatory points', 'points': 1079}, {'key': '1547', 'label': 'IEEE 1547 mandatory subset', 'points': 135},
+                                    {'key': 'none', 'label': 'no conformance claimed', 'points': 0}],
+                    'groups': [{'key': 'volt_var', 'purpose': 'Volt-Var', 'section': 'functions', 'points': 42, 'mandatory_1815': 27, 'mandatory_1547': 6, 'optional': 15, 'description': 'logical node DVVR'},
+                               {'key': 'freq_watt', 'purpose': 'Freq-Watt', 'section': 'functions', 'points': 59, 'mandatory_1815': 18, 'mandatory_1547': 13, 'optional': 41, 'description': 'logical nodes DHFW1, DHFW2'},
+                               {'key': 'scheduling', 'purpose': 'Scheduling', 'section': 'scheduling', 'points': 729, 'mandatory_1815': 169, 'mandatory_1547': 0, 'optional': 560, 'description': 'logical node FSCHn'},
+                               {'key': 'curve', 'purpose': 'Curve', 'section': 'curves', 'points': 207, 'mandatory_1815': 47, 'mandatory_1547': 14, 'optional': 160, 'description': 'logical node FMARn'},
+                               {'key': 'meter_equipment_block', 'purpose': 'Meter equipment block', 'section': 'equipment', 'points': 66, 'mandatory_1815': 0, 'mandatory_1547': 0, 'optional': 66, 'description': 'logical node HM1MMTR'},
+                               {'key': 'vendor', 'purpose': 'Vendor', 'section': 'extensions', 'points': 4, 'mandatory_1815': 0, 'mandatory_1547': 0, 'optional': 4, 'description': ''}]}
+        if method == 'discover' and body['args'][0] == 'dnp3' and (body['args'][1] if len(body.get('args', [])) > 1 else {}).get('role') == 'server':
+            options = body['args'][1]
+            topic = options.get('topic', 'site1/served')
+            rows = [{'point_name': 'DVVR.VVArCrv', 'volttron_point_name': 'AI_297', 'object_group': 30, 'variation': 6, 'index': 297, 'data_source': 'server'},
+                    {'point_name': 'DVVR.VVArCrv', 'volttron_point_name': 'AO_217', 'object_group': 40, 'variation': 4, 'index': 217, 'data_source': 'server'}]
+            spec = options.get('compose') or {}
+            source = 'composed from IEEE 1815.2' if 'compose' in options else 'registry file' if 'registry_csv' in options else 'device profile'
+            notes = [f'all {options.get("conformance", "1815")} mandatory present (fake)', f'groups {", ".join(c if isinstance(c, str) else c["key"] for c in spec.get("functions", []))}']
+            return {'protocol': 'dnp3', 'source': source, 'identity': {}, 'remote_id': ['dnp3', options.get('bind_host', '0.0.0.0'), str(options.get('port', 20000)), str(options.get('outstation_id', 1))], 'points': len(rows), 'notes': notes,
+                    'entries': [{'identity': 'platform.driver', 'name': f'registry_configs/{topic.split("/")[-1]}.csv', 'type': 'csv', 'data': rows},
+                                {'identity': 'platform.driver', 'name': f'devices/{topic}', 'type': 'json', 'data': {'driver_type': 'dnp3', 'remote_config': {'driver_type': 'dnp3', 'driver_role': 'outstation', 'bind_host': options.get('bind_host', '0.0.0.0'), 'port': options.get('port', 20000)}, 'registry_config': f'config://registry_configs/{topic.split("/")[-1]}.csv', 'publish_depth_first_all': True}},
+                                {'identity': 'platform.presentation', 'name': 'config', 'type': 'json', 'fragment': {'formats': {topic.split('/')[-1]: {'hub': False, 'fields': ['AI_297', 'AO_217']}},
+                                                                                                                      'transforms': [{'input_format': topic.split('/')[-1], 'output_format': '1815.2.inputs', 'pattern': {}}, {'input_format': '1815.2.outputs', 'output_format': topic.split('/')[-1], 'pattern': {}}],
+                                                                                                                      'mappings': [{'uai': ['devices', *topic.split('/')], 'resource_type': 'canonical', 'resource': {'data_format': topic.split('/')[-1], 'owner': 'platform.driver', 'publication_topic': f'devices/{topic}/all', 'rpc_topic': f'devices/{topic}'}}]}}]}
         if method == 'discover':
             options = body.get('kwargs', {}).get('options') or (body['args'][1] if len(body.get('args', [])) > 1 else {})
             topic = options.get('topic', 'site1/pv')

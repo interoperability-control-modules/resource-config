@@ -32,6 +32,16 @@ def merge_fragment(current: dict | None, fragment: dict) -> dict:
     return data
 
 
+@router.get('/dnp3/functions')
+async def dnp3_functions(request: Request, session: Session = Depends(current_session)):
+    """The IEEE 1815.2 function groups a served outstation is composed from, and the size of each conformance core."""
+    settings = request.app.state.settings
+    try:
+        return await session.client.rpc(settings.presentation_identity, 'dnp3_functions')
+    except PlatformError as e:
+        raise HTTPException(e.status, str(e))
+
+
 @router.post('/discover')
 async def discover(body: Discover, request: Request, session: Session = Depends(current_session)):
     settings, store = request.app.state.settings, request.app.state.store

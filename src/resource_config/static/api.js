@@ -35,6 +35,7 @@ export const api = {
   validateTransforms: (texts) => request('POST', '/api/interop/validate_transforms', { texts }),
   transformFunctions: () => request('GET', '/api/interop/transform_functions'),
   discover: (protocol, options) => request('POST', '/api/discover', { protocol, options }),
+  dnp3Functions: () => request('GET', '/api/dnp3/functions'),
   lifecycle: (identity, action) => request('POST', `/api/agents/${encodeURIComponent(identity)}/${action}`),
   pending: () => request('GET', '/api/pending'),
   addPending: (entries) => request('POST', '/api/pending', entries),
