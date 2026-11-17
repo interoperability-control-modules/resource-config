@@ -475,7 +475,7 @@ async function servedOutstationDialog(existing = null) {
   let catalog;
   try { catalog = await api.dnp3Functions(); } catch (e) { return toast(`the IEEE 1815.2 catalog is not available: ${e.message}`, 'err'); }
   const groups = catalog.groups || [], curvesCap = catalog.curves || {}, scheduleAreas = catalog.schedules || [], equipment = catalog.equipment || [];
-  const form = existing || { topic: '', bind_host: '', port: '', master_id: '', outstation_id: '', conformance: '1815', source: 'compose', publish: 'all', interval: '', registry_name: '', file: null,
+  const form = existing || { topic: '', bind_host: '', port: '', master_id: '', outstation_id: '', conformance: '1815', source: 'compose', publish: 'multi', interval: '', registry_name: '', file: null,
     chosen: {}, optional: {},                 // group key -> true; group key -> Set of optional point names
     allOptional: false,
     curves: { serve: null, pairs: '', stored: '' },      // serve null: follow the chosen functions

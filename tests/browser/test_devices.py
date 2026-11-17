@@ -396,6 +396,7 @@ def test_served_outstation_is_composed_from_the_standard_and_reviewed(ui):
     assert body['protocol'] == 'dnp3'
     options = body['options']
     assert options['role'] == 'server' and options['conformance'] == '1547' and options['bind_host'] == '127.0.0.1' and options['port'] == 20001
+    assert options['publish'] == 'multi', 'multi is the default, as for Discover'
     compose = options['compose']
     assert compose['functions'] == [{'key': 'volt_var', 'optional': ['AI_291', 'AO_213']}, {'key': 'freq_watt', 'optional': True}]
     assert compose['curves'] == {'pairs': 10, 'stored': 3}
