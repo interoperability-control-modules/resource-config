@@ -375,8 +375,8 @@ async function deleteRegistry(name) { try { await api.deleteEntry('platform.driv
 
 
 // Discover (design DS1/DS2): Source asks for what the generator needs; Review is read-only; the result is one pending set.
-function discoverDialog() {
-  const form = { protocol: 'sunspec', source: 'unit', dnp3_source: 'outstation', host: '', port: '', unit: 1, master_id: '', outstation_id: '', role: 'client', scaling: 'driver', topic: '', publish: 'multi', interval: '', registry_name: '', file: null, device_format: '',
+function discoverDialog(existing = null) {
+  const form = existing || { protocol: 'sunspec', source: 'unit', dnp3_source: 'outstation', host: '', port: '', unit: 1, master_id: '', outstation_id: '', role: 'client', scaling: 'driver', topic: '', publish: 'multi', interval: '', registry_name: '', file: null, device_format: '',
     cert_path: '', key_path: '', ca_path: '', pin: '' };
   const where = h('div', { class: 'grid kv1' });
   const fileInput = () => h('input', { type: 'file', accept: '.json', onChange: (e) => (form.file = e.target.files[0]) });
@@ -431,10 +431,10 @@ function discoverDialog() {
   };
   renderWhere();
   const becomes = h('div', { class: 'grid kv1' },
-    h('span', { class: 'k' }, 'Topic ', info("Free-form. It names the device entry and the resource's RPC topic; with devices/ in front it is the UAI of the resource the device publishes.")), input('', { mono: true, width: '100%', placeholder: 'site1/feeder1/pv_inverter', onChange: (v) => (form.topic = v) }),
+    h('span', { class: 'k' }, 'Topic ', info("Free-form. It names the device entry and the resource's RPC topic; with devices/ in front it is the UAI of the resource the device publishes.")), input(form.topic, { mono: true, width: '100%', placeholder: 'site1/feeder1/pv_inverter', onChange: (v) => (form.topic = v) }),
     h('span', { class: 'k' }, 'Publishes'), radios('disc-pub', form.publish, [['all', 'all'], ['multi', 'multi']], (v) => (form.publish = v)),
-    h('span', { class: 'k' }, 'Interval'), h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, input('', { num: true, width: '90px', placeholder: '60', onChange: (v) => (form.interval = v) }), note('s')),
-    h('span', { class: 'k' }, 'Registry name'), input('', { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
+    h('span', { class: 'k' }, 'Interval'), h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, input(form.interval, { num: true, width: '90px', placeholder: '60', onChange: (v) => (form.interval = v) }), note('s')),
+    h('span', { class: 'k' }, 'Registry name'), input(form.registry_name, { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
   const body = h('div', {}, h('div', { class: 'steps' }, h('span', { class: 'on' }, '1 Source'), h('span', {}, '2 Review')),
     h('div', { class: 'two', style: { gap: '24px' } }, h('div', {}, h('h3', { style: { marginTop: 0 } }, 'Where it comes from'), where), h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it becomes'), becomes)));
   const close = dialog({ title: 'Discover a device', width: 900, body, actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Scan and review ▸', primary: true, onClick: async () => {
@@ -462,7 +462,7 @@ function discoverDialog() {
       if (form.pin !== '') options.pin = Number(form.pin);
     }
     toast('scanning…');
-    try { const result = await api.discover(form.protocol, options); close(); reviewDialog(result, form); } catch (e) { toast(`discovery failed: ${e.message}`, 'err'); }
+    try { const result = await api.discover(form.protocol, options); close(); reviewDialog(result, form, 'Discover a device', () => discoverDialog(form)); } catch (e) { toast(`discovery failed: ${e.message}`, 'err'); }
   } }] });
 }
 
@@ -471,11 +471,11 @@ function discoverDialog() {
 // points, with output/read-back pairs kept together; or a file (profile or registry) checked against the standard. The
 // service composes, validates and returns the same pending set Discover does: registry, device entry, format, transforms
 // and the canonical resource.
-async function servedOutstationDialog() {
+async function servedOutstationDialog(existing = null) {
   let catalog;
   try { catalog = await api.dnp3Functions(); } catch (e) { return toast(`the IEEE 1815.2 catalog is not available: ${e.message}`, 'err'); }
   const groups = catalog.groups || [], curvesCap = catalog.curves || {}, scheduleAreas = catalog.schedules || [], equipment = catalog.equipment || [];
-  const form = { topic: '', bind_host: '', port: '', master_id: '', outstation_id: '', conformance: '1815', source: 'compose', publish: 'all', interval: '', registry_name: '', file: null,
+  const form = existing || { topic: '', bind_host: '', port: '', master_id: '', outstation_id: '', conformance: '1815', source: 'compose', publish: 'all', interval: '', registry_name: '', file: null,
     chosen: {}, optional: {},                 // group key -> true; group key -> Set of optional point names
     allOptional: false,
     curves: { serve: null, pairs: '', stored: '' },      // serve null: follow the chosen functions
@@ -559,8 +559,10 @@ async function servedOutstationDialog() {
     const pairsFloor = floor(curvesCap.pairs_floor);
     const curveBody = h('div', { class: 'grid kv1' },
       h('span', { class: 'k' }, 'Needed by'), h('span', {}, referenced.length ? referenced.join(', ') : h('span', { class: 'note' }, 'no chosen function references a curve')),
-      h('span', { class: 'k' }, 'Serve the buffer'), h('label', { class: 'chk' }, checkbox(served, (v) => { form.curves.serve = v; renderCapabilities(); refreshCounts(); }),
-        h('span', { class: 'note' }, form.curves.serve === null ? (referenced.length ? 'yes, because a chosen function uses curves' : 'not until a chosen function uses curves') : form.curves.serve ? 'yes' : 'no' + (referenced.length ? ' · the functions above cannot be given curves' : ''))),
+      h('span', { class: 'k' }, 'Serve the buffer'), h('label', { class: 'chk' }, checkbox(served, (v) => { form.curves.serve = v; renderCapabilities(); refreshCounts(); }), h('span', {}, 'serve the curve edit buffer')),
+      h('span', { class: 'k' }), h('span', { class: 'note' }, form.curves.serve === null
+        ? (referenced.length ? `served automatically: ${referenced.join(', ')} use${referenced.length === 1 ? 's' : ''} curves` : 'not served: no chosen function uses a curve; it is served automatically once one does')
+        : form.curves.serve ? 'served by choice' : (referenced.length ? `not served by choice: ${referenced.join(', ')} cannot be given curves` : 'not served by choice')),
       ...(served ? [
         h('span', { class: 'k' }, 'Pairs per curve ', info(`X/Y pairs the edit buffer exposes, 1 to ${curvesCap.pairs_max || 100}. The conformance level makes the first ${pairsFloor || 'none'} mandatory; fewer cannot be served.`)),
         h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, num(form.curves.pairs, String(pairsFloor || 4), (v) => { form.curves.pairs = v; refreshCounts(); }), note(`floor ${pairsFloor}`)),
@@ -570,7 +572,10 @@ async function servedOutstationDialog() {
       const sel = form.schedules[area.key];
       const heldFloor = floor(area.blocks_floor), entriesFloor = floor(area.entries_floor);
       return h('div', { class: 'grid kv1', style: { marginTop: '6px' } },
-        h('span', { class: 'k' }, area.label), h('label', { class: 'chk' }, checkbox(sel.serve, (v) => { sel.serve = v; renderCapabilities(); refreshCounts(); }), h('span', { class: 'note' }, sel.serve ? 'served' : (heldFloor ? `not served · the conformance level makes ${heldFloor} schedules mandatory, so they are in the core anyway` : 'not served'))),
+        h('span', { class: 'k' }, area.label), h('label', { class: 'chk' }, checkbox(sel.serve, (v) => { sel.serve = v; renderCapabilities(); refreshCounts(); }), h('span', {}, `serve ${area.label.toLowerCase()}`)),
+        h('span', { class: 'k' }), h('span', { class: 'note' }, heldFloor
+          ? `the conformance level makes ${heldFloor} schedules and ${entriesFloor} entries mandatory, so that much is in the core whether served here or not; serving sets the size`
+          : 'not required at this conformance level; serve to choose how many schedules and entries'),
         ...(sel.serve ? [
           h('span', { class: 'k' }, 'Schedules held ', info(`Status blocks served, 1 to ${area.blocks_max}; floor ${heldFloor} at this conformance level.`)), h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, num(sel.held, String(heldFloor || 4), (v) => { sel.held = v; refreshCounts(); }), note(`floor ${heldFloor}`)),
           h('span', { class: 'k' }, 'Entries per schedule ', info(`Points of the edit buffer, 1 to ${area.entries_max}; floor ${entriesFloor}.`)), h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, num(sel.entries, String(entriesFloor || 10), (v) => { sel.entries = v; refreshCounts(); }), note(`floor ${entriesFloor}`))] : []));
@@ -596,14 +601,14 @@ async function servedOutstationDialog() {
       h('span', { class: 'k' }, 'Points'), radios('serve-src', form.source, [['compose', 'composed from the standard'], ['file', 'from a profile or registry file']], (v) => { form.source = v; renderSource(); })),
     sourceArea, h('div', { style: { marginTop: '6px' } }, counts));
   const becomes = h('div', { class: 'grid kv1' },
-    h('span', { class: 'k' }, 'Topic ', info("Free-form. It names the device entry and the resource's RPC topic; with devices/ in front it is the UAI of the resource.")), input('', { mono: true, width: '100%', placeholder: 'site1/feeder1/der_outstation', onChange: (v) => (form.topic = v.trim().replace(/^\/|\/$/g, '')) }),
-    h('span', { class: 'k' }, 'Bind host ', info('The interface the outstation listens on for the external master; 0.0.0.0 is every interface.')), input('', { mono: true, width: '100%', placeholder: '0.0.0.0', onChange: (v) => (form.bind_host = v) }),
-    h('span', { class: 'k' }, 'Port'), input('', { num: true, width: '90px', placeholder: '20000', onChange: (v) => (form.port = v) }),
-    h('span', { class: 'k' }, 'Master id ', info('The DNP3 link address of the external master that polls this outstation.')), input('', { num: true, width: '90px', placeholder: '2', onChange: (v) => (form.master_id = v) }),
-    h('span', { class: 'k' }, 'Outstation id ', info('The DNP3 link address this outstation answers to.')), input('', { num: true, width: '90px', placeholder: '1', onChange: (v) => (form.outstation_id = v) }),
+    h('span', { class: 'k' }, 'Topic ', info("Free-form. It names the device entry and the resource's RPC topic; with devices/ in front it is the UAI of the resource.")), input(form.topic, { mono: true, width: '100%', placeholder: 'site1/feeder1/der_outstation', onChange: (v) => (form.topic = v.trim().replace(/^\/|\/$/g, '')) }),
+    h('span', { class: 'k' }, 'Bind host ', info('The interface the outstation listens on for the external master; 0.0.0.0 is every interface.')), input(form.bind_host, { mono: true, width: '100%', placeholder: '0.0.0.0', onChange: (v) => (form.bind_host = v) }),
+    h('span', { class: 'k' }, 'Port'), input(form.port, { num: true, width: '90px', placeholder: '20000', onChange: (v) => (form.port = v) }),
+    h('span', { class: 'k' }, 'Master id ', info('The DNP3 link address of the external master that polls this outstation.')), input(form.master_id, { num: true, width: '90px', placeholder: '2', onChange: (v) => (form.master_id = v) }),
+    h('span', { class: 'k' }, 'Outstation id ', info('The DNP3 link address this outstation answers to.')), input(form.outstation_id, { num: true, width: '90px', placeholder: '1', onChange: (v) => (form.outstation_id = v) }),
     h('span', { class: 'k' }, 'Publishes'), radios('serve-pub', form.publish, [['all', 'all'], ['multi', 'multi']], (v) => (form.publish = v)),
-    h('span', { class: 'k' }, 'Interval'), h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, input('', { num: true, width: '90px', placeholder: '60', onChange: (v) => (form.interval = v) }), note('s')),
-    h('span', { class: 'k' }, 'Registry name'), input('', { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
+    h('span', { class: 'k' }, 'Interval'), h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, input(form.interval, { num: true, width: '90px', placeholder: '60', onChange: (v) => (form.interval = v) }), note('s')),
+    h('span', { class: 'k' }, 'Registry name'), input(form.registry_name, { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
   const body = h('div', {}, h('div', { class: 'steps' }, h('span', { class: 'on' }, '1 Points'), h('span', {}, '2 Review')),
     h('div', { class: 'two', style: { gap: '24px' } }, h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it serves'), what), h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it becomes'), becomes)));
   const close = dialog({ title: 'Serve an IEEE 1815.2 outstation', width: 1040, body, actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Compose and review ▸', primary: true, onClick: async () => {
@@ -631,17 +636,17 @@ async function servedOutstationDialog() {
       if (form.file.name.toLowerCase().endsWith('.csv') || !text.trim().startsWith('{')) options.registry_csv = text; else options.profile_json = text;
     }
     toast('composing…');
-    try { const result = await api.discover('dnp3', options); close(); reviewDialog(result, { protocol: 'dnp3', role: 'server', publish: form.publish }, 'Serve an IEEE 1815.2 outstation'); }
+    try { const result = await api.discover('dnp3', options); close(); reviewDialog(result, { protocol: 'dnp3', role: 'server', publish: form.publish }, 'Serve an IEEE 1815.2 outstation', () => servedOutstationDialog(form)); }
     catch (e) { toast(`composition failed: ${e.message}`, 'err'); }
   } }] });
 }
 
-function reviewDialog(result, form, title = 'Discover a device') {
+function reviewDialog(result, form, title = 'Discover a device', back = null) {
   const entries = result.entries || [];
   const registry = entries.find((e) => e.type === 'csv');
   const rows = (registry && registry.data) || [];
   const columns = rows.length ? Object.keys(rows[0]) : [];
-  const grid = h('table', {}, h('tr', {}, ...columns.map((c) => h('th', { title: c === displayColumn(c, columns) ? undefined : `${c} in the file` }, displayColumn(c, columns)))), ...rows.slice(0, 300).map((r) => h('tr', {}, ...columns.map((c) => h('td', { class: /name|address|index/i.test(c) ? 'mono' : '' }, String(r[c] ?? ''))))));
+  const grid = h('table', { class: 'grid-table' }, h('tr', {}, ...columns.map((c) => h('th', { title: c === displayColumn(c, columns) ? undefined : `${c} in the file` }, displayColumn(c, columns)))), ...rows.slice(0, 300).map((r) => h('tr', {}, ...columns.map((c) => h('td', { class: /name|address|index/i.test(c) ? 'mono' : '' }, String(r[c] ?? ''))))));
   const identity = Object.entries(result.identity || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
   const summary = h('div', { class: 'note', style: { marginBottom: '8px' } }, identity ? `${identity} · ` : '', result.models ? `models ${result.models.join(', ')} · ` : '', `${result.points ?? rows.length} points`);
   if (result.remote_id) summary.append(' · device UAI ', uai(result.remote_id, { size: 'small' }));
@@ -653,7 +658,7 @@ function reviewDialog(result, form, title = 'Discover a device') {
     h('h3', {}, 'Registry ', note('· read-only here; edit it on the device after applying')),
     h('div', { style: { overflow: 'auto', maxHeight: '240px', border: '1px solid var(--line)', borderRadius: '6px' } }, grid),
     (result.notes || []).length ? h('div', { class: 'note', style: { marginTop: '8px' } }, 'Notes: ', (result.notes || []).join(' · ')) : null),
-    actions: [{ label: '◂ Back', onClick: (c) => { c(); discoverDialog(); } }, { label: 'Add to pending changes ▸', primary: true, onClick: async (c) => {
+    actions: [{ label: '◂ Back', onClick: (c) => { c(); (back || (() => discoverDialog(form)))(); } }, { label: 'Add to pending changes ▸', primary: true, onClick: async (c) => {
       try {
         for (const e of entries) {
           const remoteConfig = e.identity === 'platform.driver' && e.data ? e.data[remoteKeyOf(e.data)] : null;

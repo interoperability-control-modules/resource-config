@@ -61,7 +61,7 @@ fieldset.key{font-size:11.5px;color:var(--muted);margin:10px 0 0;padding:4px 10p
 .t2.rt .clade{text-align:right}.t2.rt .canon,.t2.rt .alias{justify-content:flex-end}.t2.rt .alias{margin:0 9px 0 0;padding:3px 14px 2px 0;border-left:0;border-right:1px solid #b9bfc9}.t2.rt .alias::before{left:auto;right:0}.t2.rt .alias.last{border-right-color:transparent}.t2.rt .alias.last::after{left:auto;right:-1px;border-left:0;border-right:1px solid #b9bfc9}
 .seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-bottom:8px;font-size:12px}.seg span{flex:1;text-align:center;padding:4px 6px;color:var(--muted);background:#fff}.seg span.on{background:var(--acc);color:#fff}
 /* the resource card as the dominant element */
-.rc{background:#fff;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.rc{background:#fff;border:1px solid var(--line);border-radius:6px;overflow:clip}  /* clip, not hidden: a hidden overflow would make the card the scroll box of its sticky table headers */
 .rch{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}.rch .chips .c{font-size:14px;line-height:26px;padding:0 10px;border-radius:5px}.rch .sp{flex:1}.rch .meta{color:var(--muted);font-size:13px}.rch .meta b{color:var(--ink);font-weight:600}
 .kind{display:inline-block;font-size:11px;padding:1px 7px;border-radius:3px;background:var(--acc);color:#fff;text-transform:uppercase;letter-spacing:.04em}.kind.alias{background:#fff;color:var(--acc);border:1px solid var(--acc)}
 .rsec{border-bottom:1px solid var(--line);padding:10px 16px 12px}.rsec:last-child{border-bottom:0}
@@ -151,7 +151,7 @@ textarea.mono{width:100%;min-height:320px;font-family:ui-monospace,Menlo,Consola
 .note.small{font-size:11.5px}
 .statusbar{position:fixed;left:0;right:0;bottom:0;background:var(--soft);border-top:1px solid var(--line);font-size:12px;color:var(--muted);padding:2px 12px;display:flex;gap:16px;z-index:5}
 .main{padding-bottom:40px}
-table.grid-table th{position:sticky;top:0;z-index:1}
+table.grid-table th{position:sticky;top:0;z-index:1;box-shadow:0 1px 0 var(--line)}
 .ftree .dot,.tree .dot,.rtl .dot,.btree .dot,.hrow .dot{flex:none}
 
 .steps{display:flex;gap:16px;margin-bottom:10px;font-size:12px;color:var(--muted)}.steps .on{color:var(--ink);font-weight:600}

@@ -345,12 +345,12 @@ def test_served_outstation_is_composed_from_the_standard_and_reviewed(ui):
     expect(dialog.locator('.fgroup', has_text='Vendor')).to_have_count(0)                 # extensions start collapsed
     # curves follow the functions: nothing until a curve-using function is chosen
     curves = dialog.locator('.cap-curves')
-    expect(curves).to_contain_text('no chosen function references a curve')
+    expect(curves).to_contain_text('not served: no chosen function uses a curve')
     dialog.locator('label.chk', has_text='IEEE 1547 mandatory subset').locator('input.rad').check()
     volt_var.locator('input.box').check()
     curves = dialog.locator('.cap-curves')
     expect(curves).to_contain_text('Volt-Var')
-    expect(curves).to_contain_text('yes, because a chosen function uses curves')
+    expect(curves).to_contain_text('served automatically: Volt-Var uses curves')
     expect(curves).to_contain_text('floor 4')
     curves.locator('input[placeholder="4"]').nth(0).fill('10')                              # pairs per curve
     ui.page.keyboard.press('Tab')
@@ -430,7 +430,7 @@ def test_served_outstation_include_all_optional_sets_each_group(ui):
     dialog.locator('label.chk', has_text='no conformance claimed').locator('input.rad').check()
     curves = dialog.locator('.cap-curves')
     curves.locator('input.box').uncheck()                                                        # refuse the buffer Volt-Var needs
-    expect(curves).to_contain_text('the functions above cannot be given curves')
+    expect(curves).to_contain_text('not served by choice: Volt-Var cannot be given curves')
     dialog.locator('input[placeholder="site1/feeder1/der_outstation"]').fill('site9/served_opt')
     ui.page.keyboard.press('Tab')
     with ui.page.expect_request(lambda r: r.url.endswith('/api/discover') and r.method == 'POST') as sent:
@@ -459,3 +459,45 @@ def test_served_outstation_builder_takes_a_registry_file_instead(ui):
     expect(ui.dialog).to_contain_text('registry file')
     ui.page.keyboard.press('Escape')
     expect(ui.dialog).to_have_count(0)
+
+
+def test_review_back_returns_to_the_builder_with_its_choices(ui):
+    ui.go('#/devices?serve=1815')
+    dialog = ui.dialog
+    dialog.locator('.fgroup', has_text='Volt-Var').locator('input.box').check()
+    dialog.locator('input[placeholder="site1/feeder1/der_outstation"]').fill('site9/back_again')
+    ui.page.keyboard.press('Tab')
+    dialog.locator('input[placeholder="20000"]').fill('20007')
+    ui.page.keyboard.press('Tab')
+    ui.button('Compose and review ▸', dialog).click()
+    review = ui.dialog
+    expect(review.locator('.steps .on')).to_have_text('2 Review')
+    ui.button('◂ Back', review).click()
+    dialog = ui.dialog
+    expect(dialog.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')         # the builder, not Discover
+    expect(dialog.locator('input[placeholder="site1/feeder1/der_outstation"]')).to_have_value('site9/back_again')
+    expect(dialog.locator('input[placeholder="20000"]')).to_have_value('20007')
+    expect(dialog.locator('.fgroup', has_text='Volt-Var').locator('input.box')).to_be_checked()
+    expect(dialog.locator('.cap-curves')).to_contain_text('served automatically: Volt-Var uses curves')
+    ui.page.keyboard.press('Escape')
+
+
+def test_table_headers_stay_pinned_while_scrolling(ui):
+    """Registry grids and the review's registry table keep their header row in view: sticky headers, and no card
+    clipping that would make the card the scroll box instead of the pane."""
+    ui.go(DNP3)
+    th = ui.page.locator('#main .grid-table th').first
+    assert th.evaluate('e => getComputedStyle(e).position') == 'sticky'
+    assert ui.page.locator('#main .rc').first.evaluate('e => getComputedStyle(e).overflow') != 'hidden', 'a hidden overflow on the card would defeat the sticky header'
+    ui.go('#/devices?discover=1')
+    dialog = ui.dialog
+    dialog.locator('input[placeholder="192.168.1.20"]').fill('10.0.0.21')
+    ui.page.keyboard.press('Tab')
+    dialog.locator('input[placeholder="site1/feeder1/pv_inverter"]').fill('site9/pinned')
+    ui.page.keyboard.press('Tab')
+    ui.button('Scan and review ▸', dialog).click()
+    review = ui.dialog
+    assert review.locator('table.grid-table th').first.evaluate('e => getComputedStyle(e).position') == 'sticky'
+    ui.button('◂ Back', review).click()
+    expect(ui.dialog.locator('input[placeholder="site1/feeder1/pv_inverter"]')).to_have_value('site9/pinned')    # Discover's Back keeps its form too
+    ui.cancel()
