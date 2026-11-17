@@ -84,7 +84,7 @@ bind-web-address = https://0.0.0.0:8443
 web-ssl-cert = /home/volttron/volttron_homes/site1/certs/web.crt
 web-ssl-key = /home/volttron/volttron_homes/site1/certs/web.key
 rpc-allow-list =
-    platform.presentation: resolve, list_formats, list_transforms, describe_transform, chain_report, compile_pattern, edge_report, preview, check_references, discover
+    platform.presentation: resolve, list_formats, list_transforms, describe_transform, chain_report, compile_pattern, discover, dnp3_functions, driver_health
     platform.resource_bridge: statistics
 ```
 
@@ -138,6 +138,22 @@ The `rpc-allow-list` is what lets the UI call the service and the Resource Bridg
 nothing it does not name (globs; one entry per line). The config store, the driver and the control service's lifecycle
 are on the proxy's fixed deny-list and are reached only through their dedicated VUI endpoints, which the allow-list
 does not govern. The agents themselves need no change: their exported RPCs carry no capability requirement.
+
+The methods the UI calls, and what stops working when one is missing (the web service logs `Refused to proxy RPC to
+<identity>.<method>` for each):
+
+| Identity and method | Used by |
+|---|---|
+| `platform.presentation: resolve` | Resources: how an alias resolves, the chain of every delivery |
+| `platform.presentation: list_formats`, `list_transforms`, `describe_transform` | Formats and Transforms tabs, the format choices in every dialog |
+| `platform.presentation: chain_report` | Resources: the chain report of an alias |
+| `platform.presentation: compile_pattern` | Transforms: the Check of a pattern being edited |
+| `platform.presentation: discover` | Discover, and "+ Device" for a served IEEE 1815.2 outstation |
+| `platform.presentation: dnp3_functions` | "+ Device" for a served IEEE 1815.2 outstation: the function groups it is composed from |
+| `platform.presentation: driver_health` | Devices and Agents: the Health cards (the proxy never forwards to the driver itself, so the service relays its report) |
+| `platform.resource_bridge: statistics` | Bridges: the Activity card and each bridge's counters |
+
+The service exports more methods than these (see its README); allowing only the ones above is enough for the UI.
 
 ### 3. Start the platform, create the web user, grant the web service write access
 
@@ -203,7 +219,8 @@ Sessions live in the UI process: after a restart of the UI, users sign in again 
 | Login | web user in the `vui` group | the platform list shows `platform_name` |
 | Agents | the four agents installed | state and health for each; start, stop, enable and disable work |
 | Resources, Formats, Transforms | the service running, `rpc-allow-list` naming it | bundled and local formats and transforms; chain report and pattern Check answer; the transform drill-down is populated |
-| Devices | the driver and a device | tree by topic, device card with the interface's layout hints, registry grid, Switch registry / Copy as new / Import / Export |
+| Devices | the driver and a device; `driver_health` allowed for the Health card | tree by topic, device card with the interface's layout hints, registry grid, Switch registry / Copy as new / Import / Export |
+| "+ Device", served IEEE 1815.2 outstation | the service with its `icm-lib-models-ieee1815-2` dependency, `dnp3_functions` and `discover` allowed | conformance cores and function groups with their counts; Compose and review lists the registry and checks it against the standard |
 | Discover | the protocol's interface, proxy and manifest, plus a reachable device; SunSpec and DNP3 scans need the service's `discovery` extra (pysunspec2, dnp3py). A DNP3 outstation is scanned with an integrity poll; an IEEE 1815.2 profile file stands in for one that is not reachable yet | one pending set with the device's remote id |
 | Bridges and Activity | Resource Bridge and bus adapter running, a broker, `platform.resource_bridge: statistics` allowed | bridges and remote topics listed, Activity card updating |
 | Pending changes | the `authz` grant of step 3 | saves succeed (403 without the grant); change detection uses the web service's `metadata=true` listings and `ETag` headers when it offers them, hash comparison of contents otherwise |
