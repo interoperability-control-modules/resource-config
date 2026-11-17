@@ -516,9 +516,11 @@ async function servedOutstationDialog(existing = null) {
     };
     const rows = g.optional_points.map((p) => {
       const box = checkbox(selected.has(p.name), (v) => toggle(p, v)); boxes[p.name] = box;
-      return h('div', { class: 'optpt', style: { display: 'grid', gridTemplateColumns: 'auto 90px 1fr', gap: '6px 10px', alignItems: 'center', padding: '2px 0' } },
-        h('label', { class: 'chk' }, box, h('span', { class: 'mono' }, p.name)), h('span', { class: 'mono note' }, p.uid),
-        h('span', {}, p.description, p.pair && byName[p.pair] ? note(` · with ${p.pair}`) : null));
+      // Columns sized to their content: a 61850 identifier such as MMXU0.TotW.rangeC.hLim is far wider than a point name,
+      // and a fixed column made the two run into each other.
+      return h('div', { class: 'optpt', style: { display: 'grid', gridTemplateColumns: 'minmax(90px, max-content) minmax(140px, max-content) minmax(0, 1fr)', gap: '6px 14px', alignItems: 'baseline', padding: '3px 0' } },
+        h('label', { class: 'chk', style: { whiteSpace: 'nowrap' } }, box, h('span', { class: 'mono' }, p.name)), h('span', { class: 'mono note', style: { overflowWrap: 'anywhere' } }, p.uid),
+        h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, p.description, p.pair && byName[p.pair] ? note(` · with ${p.pair}`) : null));
     });
     const bar = h('div', { class: 'bar', style: { margin: '0 0 8px' } }, btn('All', () => { g.optional_points.forEach((p) => selected.add(p.name)); sync(); }), btn('None', () => { selected.clear(); sync(); }),
       note(` ${g.purpose}: ${g.mandatory_1815} mandatory points are served in any case; these are the group's optional ones.`));

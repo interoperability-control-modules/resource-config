@@ -259,7 +259,8 @@ def make_fake_vui() -> FastAPI:
             return {'matrix/SunSpec/client>matrix/DNP3/served': {'messages': 12, 'writes': 3, 'publishes': 0, 'points_written': 6, 'points_skipped': 18, 'points_refused': 0,
                                                               'transform_errors': 0, 'last_message': 1793000000.0, 'last_write': 1793000000.0, 'last_error': None, 'enabled': True, 'drifted': {}}}
         if method == 'dnp3_functions':
-            opt = lambda names: [{'name': n, 'uid': f'X.{n}', 'description': f'optional {n}', 'pair': p} for n, p in names]  # noqa: E731
+            uids = {'AI_291': 'DVVR.WinTms', 'AO_213': 'DVVR.WinTms', 'AI_294': 'DVVR.EcpRef', 'AI_270': 'MMXU0.TotW.rangeC.hLim', 'AI_271': 'DHFW1.OplTmsMax.1'}   # a long identifier among them
+            opt = lambda names: [{'name': n, 'uid': uids.get(n, f'X.{n}'), 'description': f'optional {n}' + (' with a description long enough to wrap onto a second line in the dialog' if n == 'AI_270' else ''), 'pair': p} for n, p in names]  # noqa: E731
             return {'conformance': [{'key': '1815', 'label': 'IEEE 1815.2 mandatory points', 'points': 1079}, {'key': '1547', 'label': 'IEEE 1547 mandatory subset', 'points': 135},
                                     {'key': 'none', 'label': 'no conformance claimed', 'points': 0}],
                     'groups': [{'key': 'volt_var', 'purpose': 'Volt-Var', 'section': 'functions', 'points': 30, 'mandatory_1815': 27, 'mandatory_1547': 6, 'optional': 3, 'description': 'logical node DVVR', 'references_curves': True,

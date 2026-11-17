@@ -501,3 +501,21 @@ def test_table_headers_stay_pinned_while_scrolling(ui):
     ui.button('◂ Back', review).click()
     expect(ui.dialog.locator('input[placeholder="site1/feeder1/pv_inverter"]')).to_have_value('site9/pinned')    # Discover's Back keeps its form too
     ui.cancel()
+
+
+def test_optional_point_rows_do_not_overlap(ui):
+    """A long 61850 identifier (MMXU0.TotW.rangeC.hLim) and a long description share a row with the point name without
+    running into each other: every cell's text stays inside its own box."""
+    ui.go('#/devices?serve=1815')
+    dialog = ui.dialog
+    dialog.locator('.fgroup', has_text='Freq-Watt').locator('input.box').check()
+    ui.button('optional points ▸ 0 of 2', dialog.locator('.fgroup', has_text='Freq-Watt')).click()
+    sub = ui.page.locator('.dialog').last
+    rows = sub.locator('.optpt')
+    expect(rows).to_have_count(2)
+    boxes = rows.first.evaluate("""r => [...r.children].map((c) => { const b = c.getBoundingClientRect(); return [b.left, b.right, c.scrollWidth, c.clientWidth]; })""")
+    for i in range(len(boxes) - 1):
+        assert boxes[i][1] <= boxes[i + 1][0] + 0.5, f'cell {i} runs into cell {i + 1}: {boxes}'
+    assert all(scroll <= client + 1 for _, _, scroll, client in boxes), f'a cell overflows its box: {boxes}'
+    ui.page.keyboard.press('Escape')
+    ui.page.keyboard.press('Escape')
