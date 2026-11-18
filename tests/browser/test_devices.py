@@ -439,7 +439,8 @@ def test_served_outstation_include_all_optional_sets_each_group(ui):
     compose = sent.value.post_data_json['options']['compose']
     assert compose['functions'] == [{'key': 'volt_var', 'optional': ['AI_291', 'AO_213']}, {'key': 'freq_watt', 'optional': True}]
     assert compose['curves'] is False and compose['schedules'] == {} and compose['equipment'] == []
-    ui.page.keyboard.press('Escape')
+    ui.button('◂ Back', ui.dialog).click()
+    ui.cancel()
 
 
 def test_served_outstation_builder_takes_a_registry_file_instead(ui):
@@ -458,8 +459,8 @@ def test_served_outstation_builder_takes_a_registry_file_instead(ui):
     options = sent.value.post_data_json['options']
     assert options['registry_csv'] == csv and 'compose' not in options and options['validate'] is True
     expect(ui.dialog).to_contain_text('registry file')
-    ui.page.keyboard.press('Escape')
-    expect(ui.dialog).to_have_count(0)
+    ui.button('◂ Back', ui.dialog).click()          # Escape depends on focus; the buttons do not
+    ui.cancel()
 
 
 def test_review_back_returns_to_the_builder_with_its_choices(ui):
@@ -518,8 +519,8 @@ def test_optional_point_rows_do_not_overlap(ui):
     for i in range(len(boxes) - 1):
         assert boxes[i][1] <= boxes[i + 1][0] + 0.5, f'cell {i} runs into cell {i + 1}: {boxes}'
     assert all(scroll <= client + 1 for _, _, scroll, client in boxes), f'a cell overflows its box: {boxes}'
-    ui.page.keyboard.press('Escape')
-    ui.page.keyboard.press('Escape')
+    ui.button('Cancel', sub).click()
+    ui.cancel()
 
 
 def test_device_health_shows_the_served_outstations_stored_curves(ui):
