@@ -333,8 +333,18 @@ def test_served_outstation_is_composed_from_the_standard_and_reviewed(ui):
     with the server role and the bind host; the result is reviewed and staged like a discovery."""
     ui.go('#/devices')
     ui.button('+ Device').click()
-    ui.dialog.locator('label.chk', has_text='composed from the standard').locator('input.rad').check()
-    dialog = ui.dialog
+    add = ui.dialog
+    expect(add.locator('label.chk', has_text='composed from the standard')).to_have_count(0), 'not a DNP3 device yet: no 1815.2 kind'
+    add.locator('select').first.select_option('dnp3')
+    add.locator('label.chk', has_text='composed from the standard').locator('input.rad').check()
+    dialog = ui.page.locator('.dialog').last
+    expect(dialog.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')
+    # leaving the builder returns to the add dialog with the kind back on the registry
+    ui.button('Cancel', dialog).click()
+    expect(ui.page.locator('.dialog')).to_have_count(1)
+    expect(add.locator('label.chk', has_text='a device, from a registry').locator('input.rad')).to_be_checked()
+    add.locator('label.chk', has_text='composed from the standard').locator('input.rad').check()
+    dialog = ui.page.locator('.dialog').last
     expect(dialog.locator('h4')).to_have_text('Serve an IEEE 1815.2 outstation')
     expect(dialog).to_contain_text('IEEE 1815.2 mandatory points (1079 points)')
     volt_var = dialog.locator('.fgroup', has_text='Volt-Var')
@@ -397,6 +407,7 @@ def test_served_outstation_is_composed_from_the_standard_and_reviewed(ui):
     options = body['options']
     assert options['role'] == 'server' and options['conformance'] == '1547' and options['bind_host'] == '127.0.0.1' and options['port'] == 20001
     assert options['publish'] == 'multi', 'multi is the default, as for Discover'
+    expect(ui.page.locator('.dialog')).to_have_count(1), 'proceeding closes the add dialog underneath'
     compose = options['compose']
     assert compose['functions'] == [{'key': 'volt_var', 'optional': ['AI_291', 'AO_213']}, {'key': 'freq_watt', 'optional': True}]
     assert compose['curves'] == {'pairs': 10, 'stored': 3}

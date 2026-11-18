@@ -320,11 +320,22 @@ function addDevice() {
       : note('an empty registry named after the topic, to fill in on the device\'s card'));
   renderRegistry();
   let closeAdd = () => {};
+  form.kind = 'registry';
+  // Only a DNP3 device can be a served IEEE 1815.2 outstation composed from the standard; the choice appears with the
+  // driver type and opens the builder on top of this dialog, so leaving the builder comes back here.
+  const kindLabel = h('span', { class: 'k' }), kindRow = h('span', {});
+  const renderKind = () => {
+    const show = form.driver_type === 'dnp3';
+    kindLabel.classList.toggle('hidden', !show); kindRow.classList.toggle('hidden', !show);
+    kindLabel.replaceChildren(show ? 'Kind' : ''); kindRow.replaceChildren();
+    if (!show) { form.kind = 'registry'; return; }
+    kindRow.append(radios('add-kind', form.kind, [['registry', 'a device, from a registry'], ['served_1815', 'an IEEE 1815.2 outstation this platform serves, composed from the standard']],
+      (v) => { form.kind = v; if (v === 'served_1815') servedOutstationDialog(null, { onCancel: () => { form.kind = 'registry'; renderKind(); }, onProceed: () => closeAdd() }); }));
+  };
   closeAdd = dialog({ title: 'Add a device', body: h('div', {}, h('div', { class: 'grid kv1' },
-    h('span', { class: 'k' }, 'Kind'), radios('add-kind', 'registry', [['registry', 'a device, from a registry'], ['served_1815', 'an IEEE 1815.2 outstation this platform serves, composed from the standard']],
-      (v) => { if (v === 'served_1815') { closeAdd(); servedOutstationDialog(); } }),
     h('span', { class: 'k' }, 'Topic'), segmentsInput([], { separator: '/', onChange: (v) => (form.topic = v.join('/')) }),
-    h('span', { class: 'k' }, 'Driver type'), select(form.driver_type, Object.keys((state.catalog || {}).interfaces || {}).map((i) => [i, i]), { onChange: (v) => (form.driver_type = v), width: '200px' }),
+    h('span', { class: 'k' }, 'Driver type'), select(form.driver_type, Object.keys((state.catalog || {}).interfaces || {}).map((i) => [i, i]), { onChange: (v) => { form.driver_type = v; renderKind(); }, width: '200px' }),
+    kindLabel, kindRow,
     h('span', { class: 'k' }, 'Registry'), radios('add-registry', form.source, [['file', 'from a file'], ...(existing.length ? [['existing', 'an existing registry']] : []), ['empty', 'empty, to fill in']], (v) => { form.source = v; renderRegistry(); }),
     h('span', { class: 'k' }), registryRow),
     note('Creates the device entry and its registry; the remote settings are edited next, and a resource is declared from the card. Discover does all of it from a scan of the device.')),
@@ -476,7 +487,7 @@ function discoverDialog(existing = null) {
 // points, with output/read-back pairs kept together; or a file (profile or registry) checked against the standard. The
 // service composes, validates and returns the same pending set Discover does: registry, device entry, format, transforms
 // and the canonical resource.
-async function servedOutstationDialog(existing = null) {
+async function servedOutstationDialog(existing = null, host = null) {
   let catalog;
   try { catalog = await api.dnp3Functions(); } catch (e) { return toast(`the IEEE 1815.2 catalog is not available: ${e.message}`, 'err'); }
   const groups = catalog.groups || [], curvesCap = catalog.curves || {}, scheduleAreas = catalog.schedules || [], equipment = catalog.equipment || [];
@@ -618,7 +629,7 @@ async function servedOutstationDialog(existing = null) {
     h('span', { class: 'k' }, 'Registry name'), input(form.registry_name, { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
   const body = h('div', {}, h('div', { class: 'steps' }, h('span', { class: 'on' }, '1 Points'), h('span', {}, '2 Review')),
     h('div', { class: 'two', style: { gap: '24px' } }, h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it serves'), what), h('div', {}, h('h3', { style: { marginTop: 0 } }, 'What it becomes'), becomes)));
-  const close = dialog({ title: 'Serve an IEEE 1815.2 outstation', width: 1040, body, actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Compose and review ▸', primary: true, onClick: async () => {
+  const close = dialog({ title: 'Serve an IEEE 1815.2 outstation', width: 1040, body, actions: [{ label: 'Cancel', onClick: (c) => { c(); if (host && host.onCancel) host.onCancel(); } }, { label: 'Compose and review ▸', primary: true, onClick: async () => {
     if (!form.topic) return toast('a topic is required', 'err');
     const options = { topic: form.topic, publish: form.publish, role: 'server', conformance: form.conformance, validate: true };
     if (form.bind_host) options.bind_host = form.bind_host.trim();
@@ -643,7 +654,7 @@ async function servedOutstationDialog(existing = null) {
       if (form.file.name.toLowerCase().endsWith('.csv') || !text.trim().startsWith('{')) options.registry_csv = text; else options.profile_json = text;
     }
     toast('composing…');
-    try { const result = await api.discover('dnp3', options); close(); reviewDialog(result, { protocol: 'dnp3', role: 'server', publish: form.publish }, 'Serve an IEEE 1815.2 outstation', () => servedOutstationDialog(form)); }
+    try { const result = await api.discover('dnp3', options); close(); if (host && host.onProceed) host.onProceed(); reviewDialog(result, { protocol: 'dnp3', role: 'server', publish: form.publish }, 'Serve an IEEE 1815.2 outstation', () => servedOutstationDialog(form)); }
     catch (e) { toast(`composition failed: ${e.message}`, 'err'); }
   } }] });
 }
