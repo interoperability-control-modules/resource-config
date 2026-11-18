@@ -520,3 +520,14 @@ def test_optional_point_rows_do_not_overlap(ui):
     assert all(scroll <= client + 1 for _, _, scroll, client in boxes), f'a cell overflows its box: {boxes}'
     ui.page.keyboard.press('Escape')
     ui.page.keyboard.press('Escape')
+
+
+def test_device_health_shows_the_served_outstations_stored_curves(ui):
+    """A served outstation's health carries its multiplexed areas: how many instances are stored, which is selected and
+    how full each is, from the registry's store rows and the tree's values."""
+    ui.go(DNP3)
+    card = ui.page.locator('#ctx .card', has=ui.page.locator('h4', has_text='Health'))
+    row = card.locator('.hrow', has_text='stored curves')
+    expect(row).to_contain_text('4 stored · selected 1')
+    expect(row).to_contain_text('1: 12/12 · 2: 0/12')
+    expect(card.locator('.hrow', has_text='protocol')).to_contain_text('role outstation')

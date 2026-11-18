@@ -108,3 +108,40 @@ def test_agent_state_shows_health_and_heartbeat(ui):
     ui.go('#/agents?identity=platform.driver')
     state_card = ui.page.locator('#ctx .card', has=ui.page.locator('h4', has_text='State'))
     expect(state_card.locator('.hrow', has_text='health').first).to_contain_text('1 of 2 remotes failing')
+
+
+def test_bridge_dialog_offers_a_delivery_policy(ui):
+    """A device that publishes one point at a time (a served outstation) needs the merge policy for the chain to see a
+    whole curve; the dialog offers each, merge and complete and saves the choice as the bridge's delivery."""
+    import time
+
+    def deliveries():
+        for _ in range(40):                       # the store write follows the dialog closing; poll briefly
+            entry = ui.page.request.get(f'{ui.url}/api/store/platform.resource_bridge/config').json()
+            found = [b.get('delivery') for b in entry['data']['bridges']]
+            if any(found) or _ > 10:
+                return found
+            time.sleep(0.1)
+        return found
+    ui.go('#/bridges')
+    ui.button('Edit', ui.page.locator('.rc')).click()
+    dialog = ui.dialog
+    delivery = dialog.locator('select:has(option[value="merge"])')
+    expect(delivery).to_have_value('each')
+    delivery.select_option('merge')
+    ui.button('Save', dialog).click()
+    expect(dialog).to_have_count(0, timeout=15000)
+    assert {'kind': 'merge'} in deliveries()
+    ui.go('#/bridges')
+    ui.button('Edit', ui.page.locator('.rc')).click()
+    dialog = ui.dialog
+    expect(dialog.locator('select:has(option[value="merge"])')).to_have_value('merge')
+    dialog.locator('select:has(option[value="merge"])').select_option('each')
+    ui.button('Save', dialog).click()
+    expect(dialog).to_have_count(0, timeout=15000)
+    for _ in range(40):
+        entry = ui.page.request.get(f'{ui.url}/api/store/platform.resource_bridge/config').json()
+        if not any(b.get('delivery') for b in entry['data']['bridges']):
+            break
+        time.sleep(0.1)
+    assert not any(b.get('delivery') for b in entry['data']['bridges']), 'each is the default and is not stored'

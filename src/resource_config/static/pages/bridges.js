@@ -89,7 +89,7 @@ function bridgeDialog(existing = null) {
   const endOf = (end) => (Array.isArray(end) ? { topic: end.join('/'), bus: false } : { topic: (end.uai || []).join('/'), bus: !!end.bus });
   const s0 = existing ? endOf(existing.raw.source) : { topic: '', bus: false }, t0 = existing ? endOf(existing.raw.target) : { topic: '', bus: false };
   const form = { source: s0.topic, sourceBus: s0.bus, target: t0.topic, targetBus: t0.bus, write_unchanged: !!(existing && existing.raw.write_unchanged),
-    points: existing && existing.raw.points ? existing.raw.points.join(', ') : '' };
+    points: existing && existing.raw.points ? existing.raw.points.join(', ') : '', delivery: (existing && existing.raw.delivery && existing.raw.delivery.kind) || 'each' };
   const options = (bus) => (bus ? m.resources.aliases : m.resources.canonical).map((r) => [r.topic, r.topic]);
   const sourceSel = select(form.source, options(form.sourceBus), { blank: 'choose…', onChange: (v) => (form.source = v), width: '100%' }), targetSel = select(form.target, options(form.targetBus), { blank: 'choose…', onChange: (v) => (form.target = v), width: '100%' });
   const rebuild = (sel, bus, key) => { const cur = form[key]; sel.replaceChildren(h('option', { value: '' }, 'choose…'), ...options(bus).map(([v, l]) => h('option', { value: v, selected: v === cur }, l))); };
@@ -98,11 +98,14 @@ function bridgeDialog(existing = null) {
     h('div', {}, h('h5', {}, 'Target · written to'), radios('tk', form.targetBus ? 'bus' : 'device', [['device', 'device'], ['bus', 'bus topic']], (v) => { form.targetBus = v === 'bus'; rebuild(targetSel, form.targetBus, 'target'); }), targetSel,
       h('label', { class: 'chk tip', 'data-tip': 'By default only changed values are written; write unchanged writes every point on every message.', style: { marginTop: '8px' } }, checkbox(form.write_unchanged, (v) => (form.write_unchanged = v)), ' write unchanged'),
       h('div', { style: { marginTop: '8px' } }, labelled('Points', 'Only these source points are carried (comma-separated point names); empty carries every point the chain maps. A control bridge usually names just the setpoint, its enable and scale factor.'),
-        input(form.points, { placeholder: 'empty: all points', width: '100%', mono: true, onChange: (v) => (form.points = v) })))),
+        input(form.points, { placeholder: 'empty: all points', width: '100%', mono: true, onChange: (v) => (form.points = v) })),
+      h('div', { style: { marginTop: '8px' } }, labelled('Delivery', 'When the source\'s arrivals become one message for the chain. each: every arrival as it comes. merge: every arrival merged over the last known values of the source\'s other points, for a device that publishes one point at a time (a served outstation pushes each write; a curve is many points). complete: once every point the chain reads has arrived.'),
+        select(form.delivery, [['each', 'each arrival (default)'], ['merge', 'merge over the points known so far'], ['complete', 'complete: when every point the chain reads has arrived']], { onChange: (v) => (form.delivery = v), width: '100%' })))),
     actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Save', primary: true, onClick: async (close) => { if (!form.source || !form.target) return toast('both ends are required', 'err');
       const raw = { ...(existing ? existing.raw : {}), source: form.sourceBus ? { uai: form.source.split('/'), bus: true } : form.source.split('/'), target: form.targetBus ? { uai: form.target.split('/'), bus: true } : form.target.split('/') };
       if (form.write_unchanged) raw.write_unchanged = true; else delete raw.write_unchanged;
       const points = form.points.split(',').map((p) => p.trim()).filter(Boolean); if (points.length) raw.points = points; else delete raw.points;
+      if (form.delivery && form.delivery !== 'each') raw.delivery = { kind: form.delivery }; else delete raw.delivery;
       await mutateBridges((list) => (existing ? list.map((x) => (sameBridge(x, existing) ? raw : x)) : [...list, raw])); close(); } }] });
 }
 const addBridge = () => bridgeDialog();

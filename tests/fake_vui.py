@@ -225,7 +225,9 @@ def make_fake_vui() -> FastAPI:
                                                      'point_errors': {'devices/matrix/DNP3/served/AI_1': 'offline', 'devices/matrix/DNP3/other/AI_7': 'offline'},   # the second belongs to another device on this remote
                                                      'writes': 0, 'write_failures': 0,
                                                      'last_write_error': None, 'events': [{'time': '2026-11-14T19:10:05', 'event': 'poll failed: no master connected'}], 'remote': "('dnp3', '127.0.0.1', '20001')",
-                                                     'devices': ['devices/matrix/DNP3/served', 'devices/matrix/DNP3/other'], 'protocol': None}}
+                                                     'devices': ['devices/matrix/DNP3/served', 'devices/matrix/DNP3/other'],
+                                                     'protocol': {'role': 'outstation', 'bind_host': '127.0.0.1', 'port': 20001, 'outstation_id': 1,
+                                                                  'areas': [{'label': 'curve', 'slots': 4, 'selected': 1, 'instances': {'1': {'points': 12, 'written': 12}, '2': {'points': 12, 'written': 0}, '3': {'points': 12, 'written': 0}, '4': {'points': 12, 'written': 0}}}]}}}
             if method == 'health':
                 return report
             return {'devices/matrix/SunSpec/client/701_W': {'active': True, 'last_value': 4000, 'last_updated': '2026-11-14T19:10:00', 'stale': False, 'error': None}}

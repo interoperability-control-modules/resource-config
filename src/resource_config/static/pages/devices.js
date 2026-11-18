@@ -261,6 +261,11 @@ function remoteHealthRows(d) {
     const counters = Object.entries(r.protocol).filter(([, v]) => v && typeof v === 'object' && 'requests' in v && v.requests)
       .map(([k, v]) => `${k}: ${v.requests} requests, ${v.failures || 0} failed${v.reconnects ? `, ${v.reconnects} reconnects` : ''}`);
     if (scalars.length) rows.push(['protocol', scalars.join(' · ')]);
+    // a served outstation's multiplexed areas: stored instances, the selected one, how full each is
+    for (const area of Array.isArray(r.protocol.areas) ? r.protocol.areas : []) {
+      const instances = Object.entries(area.instances || {}).map(([slot, i]) => `${slot}: ${i.written}/${i.points}`).join(' · ');
+      rows.push([`stored ${area.label}s`, `${area.slots} stored · selected ${area.selected ?? 'none'}${instances ? ' · ' + instances : ''}`]);
+    }
     for (const c of counters) rows.push(['counters', c]);
   }
   return rows;
