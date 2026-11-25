@@ -73,7 +73,7 @@ function renderDevice(main, ctx, d, editing) {
   const remoteId = remoteIdOf(d);
   const groupDefaults = ((state.model.agents || []).find((a) => a.identity === 'platform.driver') || {});
   const deviceBody = kv([
-    ['Topic', editing ? segmentsInput(d.topic, { separator: '/', onChange: (v) => (draft.topic = v.join('/')) }) : h('span', { class: 'mono' }, d.topic), 'Free-form; the entry name, the rpc topic of the device\'s resource, and with devices/ in front the UAI of the resource the device publishes.'],
+    ['Topic', editing ? segmentsInput(d.topic, { separator: '/', onChange: (v) => (draft.topic = v.join('/')) }) : h('span', { class: 'mono' }, d.topic), 'The driver topic for this device.'],
     ['Driver type', editing ? select(d.driver_type, Object.keys(catalog.interfaces).map((i) => [i, i]), { onChange: (v) => (remote.driver_type = v), width: '200px' }) : d.driver_type || '—'],
     ['Role', editing ? radios('role', d.driver_role === 'client' ? 'client' : 'server', [['client', 'client (master)'], ['server', `server (${serverWord(d.driver_type)})`]], (v) => {
         remote.driver_role = v === 'client' ? 'client' : serverWord(d.driver_type);
@@ -100,7 +100,7 @@ function renderDevice(main, ctx, d, editing) {
         ...(d.resource ? [{ label: 'Open resource ▸', onClick: () => navigate('resources', { uai: d.resource }) }] : []),
         { label: 'Delete…', danger: true, onClick: () => deleteDevice(d) }]))];
   main.append(card({ title: h('span', { class: 'mono', style: { fontSize: '16px', fontWeight: 600 } }, `devices/${d.topic}`), badge: kind('device'),
-    boxes: [h('span', { class: 'note', title: 'The interface\'s unique remote id, derived from the remote config.' }, 'device UAI ⓘ'), uai(remoteId, { size: 'small' })], buttons,
+    boxes: [h('span', { class: 'note', title: 'The interface\'s unique remote id, derived from the remote config.' }, 'Device Remote ID ⓘ'), uai(remoteId, { size: 'small' })], buttons,
     sections: [section('Device', deviceBody, { note: editing ? 'in edit mode' : undefined, actions: d.resource ? [btn('Resource ▸', () => navigate('resources', { uai: d.resource }))]
         // Without a resource the device is on no Resources list and no bridge can name it; the dialog opens prefilled for this device.
         : [note('no canonical resource publishes this device'), btn('+ Resource ▸', () => navigate('resources', { add: d.topic, publishes: d.publishes || 'all' }))] }),
@@ -447,7 +447,7 @@ function discoverDialog(existing = null) {
   };
   renderWhere();
   const becomes = h('div', { class: 'grid kv1' },
-    h('span', { class: 'k' }, 'Topic ', info("Free-form. It names the device entry and the resource's RPC topic; with devices/ in front it is the UAI of the resource the device publishes.")), input(form.topic, { mono: true, width: '100%', placeholder: 'site1/feeder1/pv_inverter', onChange: (v) => (form.topic = v) }),
+    h('span', { class: 'k' }, 'Topic ', info('The driver topic for this device.')), input(form.topic, { mono: true, width: '100%', placeholder: 'site1/feeder1/pv_inverter', onChange: (v) => (form.topic = v) }),
     h('span', { class: 'k' }, 'Publishes'), radios('disc-pub', form.publish, [['all', 'all'], ['multi', 'multi']], (v) => (form.publish = v)),
     h('span', { class: 'k' }, 'Interval'), h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, input(form.interval, { num: true, width: '90px', placeholder: '60', onChange: (v) => (form.interval = v) }), note('s')),
     h('span', { class: 'k' }, 'Registry name'), input(form.registry_name, { mono: true, width: '100%', placeholder: 'registry_configs/<last topic segment>.csv', onChange: (v) => (form.registry_name = v) }));
@@ -619,7 +619,7 @@ async function servedOutstationDialog(existing = null, host = null) {
       h('span', { class: 'k' }, 'Points'), radios('serve-src', form.source, [['compose', 'composed from the standard'], ['file', 'from a profile or registry file']], (v) => { form.source = v; renderSource(); })),
     sourceArea, h('div', { style: { marginTop: '6px' } }, counts));
   const becomes = h('div', { class: 'grid kv1' },
-    h('span', { class: 'k' }, 'Topic ', info("Free-form. It names the device entry and the resource's RPC topic; with devices/ in front it is the UAI of the resource.")), input(form.topic, { mono: true, width: '100%', placeholder: 'site1/feeder1/der_outstation', onChange: (v) => (form.topic = v.trim().replace(/^\/|\/$/g, '')) }),
+    h('span', { class: 'k' }, 'Topic ', info('The driver topic for this device.')), input(form.topic, { mono: true, width: '100%', placeholder: 'site1/feeder1/der_outstation', onChange: (v) => (form.topic = v.trim().replace(/^\/|\/$/g, '')) }),
     h('span', { class: 'k' }, 'Bind host ', info('The interface the outstation listens on for the external master; 0.0.0.0 is every interface.')), input(form.bind_host, { mono: true, width: '100%', placeholder: '0.0.0.0', onChange: (v) => (form.bind_host = v) }),
     h('span', { class: 'k' }, 'Port'), input(form.port, { num: true, width: '90px', placeholder: '20000', onChange: (v) => (form.port = v) }),
     h('span', { class: 'k' }, 'Master id ', info('The DNP3 link address of the external master that polls this outstation.')), input(form.master_id, { num: true, width: '90px', placeholder: '2', onChange: (v) => (form.master_id = v) }),
@@ -667,7 +667,7 @@ function reviewDialog(result, form, title = 'Discover a device', back = null) {
   const grid = h('table', { class: 'grid-table' }, h('tr', {}, ...columns.map((c) => h('th', { title: c === displayColumn(c, columns) ? undefined : `${c} in the file` }, displayColumn(c, columns)))), ...rows.slice(0, 300).map((r) => h('tr', {}, ...columns.map((c) => h('td', { class: /name|address|index/i.test(c) ? 'mono' : '' }, String(r[c] ?? ''))))));
   const identity = Object.entries(result.identity || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
   const summary = h('div', { class: 'note', style: { marginBottom: '8px' } }, identity ? `${identity} · ` : '', result.models ? `models ${result.models.join(', ')} · ` : '', `${result.points ?? rows.length} points`);
-  if (result.remote_id) summary.append(' · device UAI ', uai(result.remote_id, { size: 'small' }));
+  if (result.remote_id) summary.append(' · Device Remote ID ', uai(result.remote_id, { size: 'small' }));
   dialog({ title, width: 900, body: h('div', {},
     h('div', { class: 'steps' }, h('span', {}, `1 Source · ${form.protocol} · ${result.source || ''} · ${form.role} · ${form.publish}`), h('span', { class: 'on' }, '2 Review')),
     summary,

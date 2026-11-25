@@ -114,9 +114,14 @@ export const meter = (fraction) => h('div', { class: 'meter' }, h('i', { style: 
 export function dialog({ title, body, actions = [], width = 760 }) {
   const overlay = h('div', { class: 'overlay' });
   const close = () => overlay.remove();
-  const box = h('div', { class: 'dialog', style: { width: `${width}px` } }, h('h4', {}, title), h('div', { class: 'body' }, body),
+  const bodyEl = h('div', { class: 'body' }, body);
+  const box = h('div', { class: 'dialog', style: { width: `${width}px` } }, h('h4', {}, title), bodyEl,
     h('div', { class: 'bar', style: { padding: '0 16px 14px' } }, h('span', { class: 'sp' }), ...actions.map((a) => btn(a.label, () => a.onClick(close), { primary: a.primary, small: false }))));
   overlay.append(box);
+  // Tooltips hang below their label. A body whose content fits lets them show over the button bar; only a body
+  // taller than the viewport allows scrolls (a scrolling body would clip them and grow a scrollbar for them).
+  const fit = () => { bodyEl.style.overflow = bodyEl.scrollHeight > bodyEl.clientHeight + 1 ? 'auto' : 'visible'; };
+  new ResizeObserver(fit).observe(bodyEl);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   // Keyboard: Enter in a field runs the primary action (a textarea keeps its newline), Escape closes.
   box.addEventListener('keydown', (e) => {

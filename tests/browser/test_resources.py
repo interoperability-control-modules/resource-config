@@ -37,7 +37,7 @@ def test_dialog_keyboard_focus_enter_and_escape(ui):
     expect(dialog.locator('input.seg').first).to_be_focused()
     assert all(b.get_attribute('tabindex') == '0' for b in dialog.locator('.btn').all()), 'dialog buttons are tabbable'
     ui.page.keyboard.press('Enter')        # runs the primary action: validation fails, the dialog stays
-    expect(ui.toast('UAI and format are required')).to_be_visible()
+    expect(ui.toast('Resource and format are required')).to_be_visible()
     expect(dialog).to_have_count(1)
     ui.page.keyboard.press('Escape')
     expect(dialog).to_have_count(0)

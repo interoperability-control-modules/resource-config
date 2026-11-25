@@ -178,7 +178,7 @@ function renderAlias(main, ctx, a, c) {
   const paramTable = h('table', { style: { maxWidth: '640px' } }, h('tr', {}, h('th', {}, 'key'), h('th', {}, 'value here'), h('th', {}, 'from canonical')),
     ...params.map(([k]) => h('tr', {}, h('td', { class: 'mono' }, k), h('td', { class: 'mono' }, a.parameters && k in a.parameters ? String(a.parameters[k]) : h('span', { class: 'note' }, '—')), h('td', { class: 'mono' }, c && k in (c.parameters || {}) ? String(c.parameters[k]) : h('span', { class: 'note' }, '—')))));
   const sections = [
-    section('Form', kv([['Format', a.format], ['Encoding · edition', wireText(a)], ['Published as', h('span', { class: 'mono' }, a.topic, ' ', note('· the UAI joined with the bus delimiter'))]], 2), { note: 'what this alias presents the resource as' }),
+    section('Form', kv([['Format', a.format], ['Encoding · edition', wireText(a)], ['Published as', h('span', { class: 'mono' }, a.topic)]], 2), { note: 'what this alias presents the resource as' }),
     section('Canonical resource', c ? h('div', { class: 'subcard' }, dot(), uai(c.uai, { box: false, onClick: () => navigate('resources', { uai: c.topic }) }), kind('canonical'), note(`${c.format} · ${c.source && c.source.kind === 'device' ? 'device ' + c.source.device : c.owner}`), h('span', { class: 'sp' }), btn('Open ▸', () => navigate('resources', { uai: c.topic })))
       : h('div', { class: 'warn' }, `dangling: references ${a.references.join('/')}, which is not a canonical resource`), { note: 'what this is a form of' }),
     section('Delivered to', deliveries, { note: `${a.deliveries.length} · what carries this form; several may share one alias`, actions: [btn('+ Delivery', () => addDelivery(a, c))] }),
@@ -225,7 +225,7 @@ function resourceDialog(existing = null, prefill = null) {
   const form = { uai: from.uai ? [...from.uai] : [], format: from.format || '', owner: from.owner || 'platform.driver',
     publication_topic: from.publication_topic || '', rpc_topic: from.rpc_topic || '' };
   const body = h('div', { class: 'grid kv1' },
-    labelled('UAI', 'The segments that name the resource. Type / or press Tab to start the next segment; Backspace on an empty one removes it.'), segmentsInput(form.uai, { onChange: (v) => (form.uai = v) }),
+    labelled('Resource', 'The segments that name the resource. Type / or press Tab to start the next segment; Backspace on an empty one removes it.'), segmentsInput(form.uai, { onChange: (v) => (form.uai = v) }),
     labelled('Format', 'The format the owner publishes the resource in; aliases are converted from it.'), select(form.format, formatOptions().map((f) => [f, f]), { blank: 'choose…', onChange: (v) => (form.format = v) }),
     labelled('Owner', 'The agent that publishes the resource and answers its RPCs.'), input(form.owner, { width: '260px', onChange: (v) => (form.owner = v) }),
     labelled('Publication topic', 'Where the owner publishes it; devices/<topic>/multi or /all for a device of the Platform Driver.'), input(form.publication_topic, { placeholder: 'devices/<topic>/multi', width: '100%', mono: true, onChange: (v) => (form.publication_topic = v) }),
@@ -233,7 +233,7 @@ function resourceDialog(existing = null, prefill = null) {
   dialog({ title: existing ? `Edit ${existing.uai.join(' / ')}` : 'Add a canonical resource',
     body: h('div', {}, body, existing ? null : prefill ? note('The format names what the device publishes. A served device of the showroom uses the served format its icmstack declaration carries (icmstack register declares it with its transforms); a declared format is chosen here, "+ Format" on the Formats tab declares one by hand.') : note('A device made with Discover gets its resource automatically; this is for resources another agent or a remote bus publishes. An alias (the same resource in another format) is added from the resource\'s card.')),
     actions: [{ label: 'Cancel', onClick: (close) => close() }, { label: 'Save', primary: true, onClick: async (close) => {
-      if (!form.uai.length || !form.format) return toast('UAI and format are required', 'err');
+      if (!form.uai.length || !form.format) return toast('Resource and format are required', 'err');
       const topic = form.uai.join('/');
       try {
         await updateServiceConfig((d) => {
@@ -281,7 +281,7 @@ function aliasDialog(c, existing = null) {
       }
     }
     if (form.delivery === 'device') deliveryFields.append(labelled('Device', 'The device the Resource Bridge writes the alias to.'), select(form.device, state.model.devices.map((d) => [d.topic, d.topic]), { blank: 'choose…', onChange: (v) => (form.device = v), width: '320px' }));
-    if (form.delivery === 'local_topic') deliveryFields.append(h('span', { class: 'k' }, 'Local topic'), note('a Resource Bridge bus end publishes the alias on its UAI; any agent may subscribe'));
+    if (form.delivery === 'local_topic') deliveryFields.append(h('span', { class: 'k' }, 'Local topic'), note('a Resource Bridge bus end publishes the alias on its own topic; any agent may subscribe'));
     checkChain(); };
   // An OpenFMB alias is published on openfmb/<module>/<Profile>/<mRID>, and its message header carries the same mRID as
   // parameters.mrid. The format knows its module and profile (proto), so the UAI prefix is filled in from the format
@@ -338,9 +338,9 @@ function aliasDialog(c, existing = null) {
   const body = h('div', {},
     h('div', { class: 'grid kv1' },
       h('span', { class: 'k' }, 'Of'), c ? uai(c.uai) : h('span', { class: 'warn' }, `${existing.references.join(' / ')} (not a canonical resource)`),
-      labelled('Format', 'The format this form of the resource is in; the service converts from the canonical\'s format. An OpenFMB profile fills the UAI in.'), formatSelect,
+      labelled('Format', 'The format this form of the resource is in; the service converts from the canonical\'s format. An OpenFMB profile fills the alias identifier in.'), formatSelect,
       mridLabel, mridRow,
-      labelled('UAI', 'The segments the alias is published and resolved under. Type / or press Tab to start the next segment.'), uaiBox,
+      labelled('Alias', 'The segments the alias is published and resolved under. Type / or press Tab to start the next segment.'), uaiBox,
       labelled('Encoding · edition', 'The wire encoding its topic carries and, for protobuf, the edition of the standard.'), h('div', { class: 'row' }, select(form.encoding, [['json', 'json'], ['protobuf', 'protobuf']], { onChange: (v) => (form.encoding = v), width: '140px' }), input(form.edition, { placeholder: defaultEdition() ? `edition, default ${defaultEdition()}` : 'edition, e.g. 2.2', width: '140px', onChange: (v) => (form.edition = v) })),
       h('span', { class: 'k' }, 'Static parameters'), note(`${Object.keys((c && c.parameters) || {}).join(', ') || 'none'} inherited from the canonical`),
       labelled('Parameters of this alias', 'JSON object of values transform expressions reach with param(\'name\'), merged over the canonical\'s. An OpenFMB alias carries {"mrid": ...} for its message header, filled in from the mRID above.'),
@@ -351,7 +351,7 @@ function aliasDialog(c, existing = null) {
     c ? h('fieldset', {}, h('legend', {}, 'Chain check'), chain) : null);
   if (existing) checkChain();
   closeAlias = dialog({ title: existing ? `Edit alias ${existing.uai.join(' / ')}` : `Add an alias of ${c.uai.join(' / ')}`, width: 820, body, actions: [{ label: 'Cancel', onClick: (close) => close() }, { label: 'Save', primary: true, onClick: async (close) => {
-    if (!form.uai.length || !form.format) return toast('UAI and format are required', 'err');
+    if (!form.uai.length || !form.format) return toast('Alias and format are required', 'err');
     const topic = form.uai.join('/');
     try {
       if (existing) {
