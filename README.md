@@ -84,7 +84,7 @@ bind-web-address = https://0.0.0.0:8443
 web-ssl-cert = /home/volttron/volttron_homes/site1/certs/web.crt
 web-ssl-key = /home/volttron/volttron_homes/site1/certs/web.key
 rpc-allow-list =
-    platform.presentation: resolve, list_formats, list_transforms, describe_transform, chain_report, compile_pattern, edge_report, preview, check_references, discover
+    platform.presentation: resolve, list_formats, list_transforms, describe_transform, chain_report, compile_pattern, discover, dnp3_functions, driver_health
     platform.resource_bridge: statistics
 ```
 
@@ -139,6 +139,22 @@ nothing it does not name (globs; one entry per line). The config store, the driv
 are on the proxy's fixed deny-list and are reached only through their dedicated VUI endpoints, which the allow-list
 does not govern. The agents themselves need no change: their exported RPCs carry no capability requirement.
 
+The methods the UI calls, and what stops working when one is missing (the web service logs `Refused to proxy RPC to
+<identity>.<method>` for each):
+
+| Identity and method | Used by |
+|---|---|
+| `platform.presentation: resolve` | Resources: how an alias resolves, the chain of every delivery |
+| `platform.presentation: list_formats`, `list_transforms`, `describe_transform` | Formats and Transforms tabs, the format choices in every dialog |
+| `platform.presentation: chain_report` | Resources: the chain report of an alias |
+| `platform.presentation: compile_pattern` | Transforms: the Check of a pattern being edited |
+| `platform.presentation: discover` | Discover, and "+ Device" for a served IEEE 1815.2 outstation |
+| `platform.presentation: dnp3_functions` | "+ Device" for a served IEEE 1815.2 outstation: the function groups it is composed from |
+| `platform.presentation: driver_health` | Devices and Agents: the Health cards (the proxy never forwards to the driver itself, so the service relays its report) |
+| `platform.resource_bridge: statistics` | Bridges: the Activity card and each bridge's counters |
+
+The service exports more methods than these (see its README); allowing only the ones above is enough for the UI.
+
 ### 3. Start the platform, create the web user, grant the web service write access
 
 ```bash
@@ -180,7 +196,8 @@ Then give them something to show:
   service repository) or create formats, transforms and resources from the UI; the bundled formats and transforms
   appear without any configuration.
 - Driver: store a registry and a device from the Devices tab (Discover for a reachable SunSpec, DNP3 or 2030.5
-  device, or Import for a CSV), or with `vctl config store platform.driver registry_configs/fake.csv fake.csv --csv`
+  device; "+ Device" with a registry file, an existing registry or an empty one; Import for a CSV on an existing
+  device), or with `vctl config store platform.driver registry_configs/fake.csv fake.csv --csv`
   and a `devices/<topic>` entry pointing at it, using the fake interface's sample files.
 - Resource Bridge and bus adapter: their configurations are written from the Bridges tab; the bus adapter needs a
   broker it can reach (`site_broker` in its config is the `BusConfig.name`).
@@ -202,10 +219,21 @@ Sessions live in the UI process: after a restart of the UI, users sign in again 
 | Login | web user in the `vui` group | the platform list shows `platform_name` |
 | Agents | the four agents installed | state and health for each; start, stop, enable and disable work |
 | Resources, Formats, Transforms | the service running, `rpc-allow-list` naming it | bundled and local formats and transforms; chain report and pattern Check answer; the transform drill-down is populated |
-| Devices | the driver and a device | tree by topic, device card with the interface's layout hints, registry grid, Switch registry / Copy as new / Import / Export |
-| Discover | the protocol's interface, proxy and manifest, plus a reachable device; SunSpec also needs the `discovery` extra | one pending set with the device's remote id |
+| Devices | the driver and a device; `driver_health` allowed for the Health card | tree by topic, device card with the interface's layout hints, registry grid, Switch registry / Copy as new / Import / Export |
+| "+ Device", served IEEE 1815.2 outstation | the service with its `icm-lib-models-ieee1815-2` dependency, `dnp3_functions` and `discover` allowed | conformance cores and function groups with their counts; Compose and review lists the registry and checks it against the standard |
+| Discover | the protocol's interface, proxy and manifest, plus a reachable device; SunSpec and DNP3 scans need the service's `discovery` extra (pysunspec2, dnp3py). A DNP3 outstation is scanned with an integrity poll; an IEEE 1815.2 profile file stands in for one that is not reachable yet | one pending set with the device's remote id |
 | Bridges and Activity | Resource Bridge and bus adapter running, a broker, `platform.resource_bridge: statistics` allowed | bridges and remote topics listed, Activity card updating |
 | Pending changes | the `authz` grant of step 3 | saves succeed (403 without the grant); change detection uses the web service's `metadata=true` listings and `ETag` headers when it offers them, hash comparison of contents otherwise |
+
+## Registry transforms
+
+A registry's `Transform` column is checked with `icm-lib-transforms`, the library the driver framework reads it
+with, so the UI accepts exactly what the driver will: one function call such as `scale(0.001)`, or several wrapped
+in `transform(f1(...), f2(...))`. Each cell of the registry grid is marked as it compiles (hover for the functions,
+the points it reads, the type it yields and whether it can be written back through), a cell the library rejects is
+marked with its error, and the device's checks report rejected expressions and references to points the registry
+does not have. "Functions" on the registry section lists every function available, with its aliases and what it
+does. The endpoints are `POST /api/interop/validate_transforms` and `GET /api/interop/transform_functions`.
 
 ## Running against der-control-fastlib
 
@@ -229,9 +257,18 @@ interoperability service runs from the `docker/interoperability-service` stack i
 
 ```bash
 pip install -e ".[dev]"
-pytest                         # backend against an in-process fake of the VUI
-python tests/dev_server.py     # the UI against that fake at http://127.0.0.1:8600/dev/login
+python -m playwright install chromium    # once; the browser the UI tests drive
+pytest                                   # API tests against an in-process fake of the VUI, then the UI in Chromium
+pytest -m "not browser"                  # the fast layer only
+python tests/dev_server.py               # the UI against that fake at http://127.0.0.1:8600/dev/login
 ```
+
+The browser tests (`tests/browser`) start that same server on a free port and drive the pages with Playwright: the
+segment input and dialog keyboard handling, both layouts, prefilled edit forms, deleting with dependents, the Devices
+registry with its Transform checks, Discover through to an applied pending set, the bus adapter editor, and a sweep
+that no drawn text, placeholder, tooltip or title names the platform. `pytest --headed` watches them run;
+`pytest --tracing retain-on-failure` keeps a trace of each failure under `test-results/`, which `playwright show-trace`
+replays. A test fails if the page raised an uncaught error.
 
 The schema catalog reads the components' pydantic models when their packages are installed beside the UI and
 otherwise uses `src/resource_config/catalog/catalog.json`, written with `python -m resource_config.catalog --dump`
