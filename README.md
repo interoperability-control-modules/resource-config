@@ -41,8 +41,8 @@ environment (Python 3.10 or later) before starting the platform.
 | `volttron-lib-modbus-driver`, `volttron-lib-dnp3-driver`, `volttron-lib-bacnet-driver`, `volttron-lib-ieee2030_5-driver` | real protocols; their remote-config models carry the layout hints the device card renders |
 | `protocol-proxy` and `protocol-proxy-modbus`, `-dnp3`, `-bacnet`, `-ieee2030_5`, `-mqtt` | the proxy subprocesses the interfaces and the bus adapter launch. After installing, run `protocol-proxy-manifests export` once so the manager finds the manifests, or set `PROTOCOL_PROXY_MANIFESTS` to a directory holding them (`protocol-proxy-manifests list` shows what is found) |
 | `interoperability-service[discovery,openfmb]` | formats, transforms, resources, chain reports, pattern checks and Discover (`discovery` brings `pysunspec2` for SunSpec discovery; `openfmb` brings `protobuf` for the OpenFMB formats) |
-| `volttron-resource-bridge` | the Bridges tab's device bridges and the Activity card (`statistics` RPC) |
-| `volttron-message-bus-adapter` | the Bridges tab's remote topics; needs an MQTT broker to connect to (for example `eclipse-mosquitto:2` in docker) |
+| `icm-resource-bridge` | the Bridges tab's device bridges and the Activity card (`statistics` RPC) |
+| `icm-message-bus-adapter` | the Bridges tab's remote topics; needs an MQTT broker to connect to (for example `eclipse-mosquitto:2` in docker) |
 | `resource-config` | this UI. Install it in the same environment, or in its own with the `models` extra, so the schema catalog reads the live pydantic models; otherwise the bundled `catalog.json` is used |
 
 ```bash

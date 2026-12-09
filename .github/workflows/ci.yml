@@ -6,6 +6,14 @@ on:
   pull_request:
 
 jobs:
+  # The API tests on every supported Python, through the org's shared workflow; the browser tests below on one.
+  api-tests:
+    uses: interoperability-control-modules/.github/.github/workflows/test-python.yml@main
+    with:
+      install-tool: pip
+      extras: dev
+      pytest-args: "-m 'not browser'"
+
   test:
     name: API and browser tests
     runs-on: ubuntu-latest
