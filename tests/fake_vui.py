@@ -58,8 +58,8 @@ def initial_store() -> dict[str, dict[str, tuple[str, str]]]:
 AGENTS = {
     'platform.driver': {'uuid': 'u1', 'name': 'volttron-platform-driver-2.0.0rc8', 'tag': 'driver', 'priority': '50', 'running': True, 'enabled': True, 'pid': 100, 'exit_code': None},
     'platform.presentation': {'uuid': 'u2', 'name': 'interoperability-service-0.2', 'tag': None, 'priority': '50', 'running': True, 'enabled': True, 'pid': 101, 'exit_code': None},
-    'platform.resource_bridge': {'uuid': 'u3', 'name': 'icm-resource-bridge-1.0.0', 'tag': None, 'priority': None, 'running': False, 'enabled': False, 'pid': None, 'exit_code': 0},
-    'platform.bus_adapter': {'uuid': 'u4', 'name': 'icm-message-bus-adapter-1.0.0', 'tag': None, 'priority': '50', 'running': True, 'enabled': True, 'pid': 103, 'exit_code': None},
+    'platform.resource_bridge': {'uuid': 'u3', 'name': 'interop-cm-resource-bridge-1.0.0', 'tag': None, 'priority': None, 'running': False, 'enabled': False, 'pid': None, 'exit_code': 0},
+    'platform.bus_adapter': {'uuid': 'u4', 'name': 'interop-cm-message-bus-adapter-1.0.0', 'tag': None, 'priority': '50', 'running': True, 'enabled': True, 'pid': 103, 'exit_code': None},
     'der.rtc': {'uuid': 'u5', 'name': 'icm-realtime-control-1.0.0', 'tag': 'rtc', 'priority': '50', 'running': True, 'enabled': True, 'pid': 104, 'exit_code': None},
 }
 
