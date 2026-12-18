@@ -60,7 +60,7 @@ AGENTS = {
     'platform.presentation': {'uuid': 'u2', 'name': 'interoperability-service-0.2', 'tag': None, 'priority': '50', 'running': True, 'enabled': True, 'pid': 101, 'exit_code': None},
     'platform.resource_bridge': {'uuid': 'u3', 'name': 'interop-cm-resource-bridge-1.0.0', 'tag': None, 'priority': None, 'running': False, 'enabled': False, 'pid': None, 'exit_code': 0},
     'platform.bus_adapter': {'uuid': 'u4', 'name': 'interop-cm-message-bus-adapter-1.0.0', 'tag': None, 'priority': '50', 'running': True, 'enabled': True, 'pid': 103, 'exit_code': None},
-    'der.rtc': {'uuid': 'u5', 'name': 'icm-realtime-control-1.0.0', 'tag': 'rtc', 'priority': '50', 'running': True, 'enabled': True, 'pid': 104, 'exit_code': None},
+    'der.rtc': {'uuid': 'u5', 'name': 'interop-cm-realtime-control-1.0.0', 'tag': 'rtc', 'priority': '50', 'running': True, 'enabled': True, 'pid': 104, 'exit_code': None},
 }
 
 
