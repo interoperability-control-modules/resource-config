@@ -80,7 +80,7 @@ def _transform_tools():
     try:
         from icm.transforms import UnknownFunction, compile_value_transform, registry
     except ImportError as e:                                                   # pragma: no cover - a UI without the library
-        raise HTTPException(503, f'icm-lib-transforms is not installed beside the UI: {e}')
+        raise HTTPException(503, f'interop-cm-lib-transforms is not installed beside the UI: {e}')
     return UnknownFunction, compile_value_transform, registry
 
 
