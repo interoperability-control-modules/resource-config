@@ -16,7 +16,7 @@ PLATFORM = 'site1'
 DEVICE = {'driver_type': 'modbus', 'driver_role': 'client', 'registry_config': 'config://registry_configs/sunspec_client.csv',
           'interval': 2, 'publish_depth_first_multi': True,
           'driver_config': {'device_address': '127.0.0.1', 'port': 15020, 'unit_id': 1, 'transport_protocol': 'tcp'}}
-REGISTRY = 'Point Name,Address,Data Type,Table,Writable,Data Source,Units\n701_W,40084,int16,holding,FALSE,short_poll,W\n701_W_SF,40092,sunssf,holding,FALSE,poll_once,\n'
+REGISTRY = 'Point Name,Address,Data Type,Table,Writable,Data Source,Units,Transform\n701_W,40084,int16,holding,FALSE,short_poll,W,sunssf(701_W_SF)\n701_W_SF,40092,sunssf,holding,FALSE,poll_once,,\n701_Hz,40094,uint16,holding,FALSE,short_poll,Hz,"transform(sunssf(701_Hz_SF), round(2))"\n'
 SERVICE = {'mappings': [
     {'uai': ['matrix', 'SunSpec', 'client'], 'resource_type': 'canonical',
      'resource': {'data_format': 'sunspec_client', 'owner': 'platform.driver', 'publication_topic': 'devices/matrix/SunSpec/client/multi',
@@ -27,7 +27,7 @@ SERVICE = {'mappings': [
      'resource': {'data_format': 'openfmb.solar.control', 'owner': 'platform.driver', 'references': ['matrix', 'SunSpec', 'client'], 'encoding': 'protobuf', 'edition': '2.2'}},
     {'uai': ['matrix', 'DNP3', 'served'], 'resource_type': 'canonical',
      'resource': {'data_format': 'dnp3_served', 'owner': 'platform.driver', 'publication_topic': 'devices/matrix/DNP3/served/all', 'rpc_topic': 'devices/matrix/DNP3/served'}},
-], 'formats': {'sunspec_client': {'hub': False, 'scaling': 'transform', 'fields': ['701_W', '701_W_SF']},
+], 'formats': {'sunspec_client': {'hub': False, 'scaling': 'service', 'fields': ['701_W', '701_W_SF']},
                'dnp3_served': {'hub': False, 'fields': ['AI_1']}},
     'transforms': [{'input_format': 'sunspec_client', 'output_format': 'sunspec', 'pattern': {'#': 'transform(device_values())'}}]}
 BRIDGE = {'bridges': [
@@ -43,9 +43,11 @@ def initial_store() -> dict[str, dict[str, tuple[str, str]]]:
     return {
         'platform.driver': {'devices/matrix/SunSpec/client': ('json', json.dumps(DEVICE)),
                             'registry_configs/sunspec_client.csv': ('csv', REGISTRY),
+                            'devices/matrix/SEP2/client': ('json', json.dumps({'driver_type': 'ieee2030_5', 'driver_config': {'driver_type': 'ieee2030_5', 'driver_role': 'client', 'server_url': 'https://127.0.0.1:7443'},
+                                                                                'registry_config': 'config://registry_configs/dnp3_served.csv'})),
                             'devices/matrix/DNP3/served': ('json', json.dumps({'driver_type': 'dnp3', 'driver_role': 'outstation', 'publish_depth_first_all': True,
                                                                                 'registry_config': 'config://registry_configs/dnp3_served.csv'})),
-                            'registry_configs/dnp3_served.csv': ('csv', 'Point Name,Index,Data Source\nAI_1,1,server\n')},
+                            'registry_configs/dnp3_served.csv': ('csv', 'Volttron Point Name,Index,Data Source\nAI_1,1,server\n')},
         'platform.presentation': {'config': ('json', json.dumps(SERVICE))},
         'platform.resource_bridge': {'config': ('json', json.dumps(BRIDGE))},
         'platform.bus_adapter': {'config': ('json', json.dumps(BUS))},
@@ -126,7 +128,9 @@ def make_fake_vui() -> FastAPI:
     @app.get(f'/vui/platforms/{PLATFORM}/agents/-/health')
     async def health(request: Request, authorization: str | None = Header(default=None)):
         check(authorization)
-        return {i: {'status': 'GOOD', 'context': 'polling'} for i in selection(request) if i == 'platform.driver'}
+        # the real health service: one record per agent that heartbeats, 'message' carrying the status it set
+        return {i: {'connected': '2026-11-14T19:06:14.911180', 'peer': i, 'service_agent': False, 'last_heartbeat': '2026-11-14T19:10:14.909617', 'message': 'GOOD'}
+                for i in selection(request) if i in app.state.agents and app.state.agents[i]['running'] and i not in ('platform.resource_bridge', 'platform.driver')}   # the driver sends no heartbeat
 
     @app.api_route(f'/vui/platforms/{PLATFORM}/agents/{{identity}}/running', methods=['GET', 'PUT', 'DELETE'])
     async def running(identity: str, request: Request, authorization: str | None = Header(default=None)):
@@ -209,6 +213,24 @@ def make_fake_vui() -> FastAPI:
         check(authorization)
         body = await request.json()
         app.state.rpc_calls.append((identity, method, body))
+        if identity == 'platform.presentation' and method in ('driver_health', 'driver_status'):
+            method = {'driver_health': 'health', 'driver_status': 'status'}[method]    # the service relays the driver's health() and status()
+            app.state.health_calls = getattr(app.state, 'health_calls', 0) + 1           # a live device: every reading shows another poll
+            report = {'devices/matrix/SunSpec/client': {'status': 'GOOD', 'polls': 120 + app.state.health_calls, 'poll_failures': 2, 'consecutive_failures': 0, 'last_success': '2026-11-14T19:10:00',
+                                                        'last_failure': '2026-11-14T18:50:00', 'last_error': None, 'last_poll_duration': 0.012, 'point_errors': {}, 'writes': 3, 'write_failures': 0,
+                                                        'last_write_error': None, 'events': [], 'remote': "('tcp', '127.0.0.1', '15020', '1')", 'devices': ['devices/matrix/SunSpec/client'],
+                                                        'protocol': {'protocol': 'modbus', 'transport': 'tcp', 'device_address': '127.0.0.1', 'unit_id': 1}},
+                      'devices/matrix/DNP3/served': {'status': 'BAD', 'polls': 40, 'poll_failures': 40, 'consecutive_failures': 40, 'last_success': None, 'last_failure': '2026-11-14T19:10:05',
+                                                     'last_error': 'no master connected', 'last_poll_duration': None,
+                                                     'point_errors': {'devices/matrix/DNP3/served/AI_1': 'offline', 'devices/matrix/DNP3/other/AI_7': 'offline'},   # the second belongs to another device on this remote
+                                                     'writes': 0, 'write_failures': 0,
+                                                     'last_write_error': None, 'events': [{'time': '2026-11-14T19:10:05', 'event': 'poll failed: no master connected'}], 'remote': "('dnp3', '127.0.0.1', '20001')",
+                                                     'devices': ['devices/matrix/DNP3/served', 'devices/matrix/DNP3/other'],
+                                                     'protocol': {'role': 'outstation', 'bind_host': '127.0.0.1', 'port': 20001, 'outstation_id': 1,
+                                                                  'areas': [{'label': 'curve', 'slots': 4, 'selected': 1, 'instances': {'1': {'points': 12, 'written': 12}, '2': {'points': 12, 'written': 0}, '3': {'points': 12, 'written': 0}, '4': {'points': 12, 'written': 0}}}]}}}
+            if method == 'health':
+                return report
+            return {'devices/matrix/SunSpec/client/701_W': {'active': True, 'last_value': 4000, 'last_updated': '2026-11-14T19:10:00', 'stale': False, 'error': None}}
         if identity in ('config.store', 'platform.driver', 'platform.web', 'platform.auth'):
             raise HTTPException(403, {'error': 'refused by the rpc proxy policy'})
         if method == 'resolve':
@@ -224,7 +246,9 @@ def make_fake_vui() -> FastAPI:
                     'unmapped_targets': [{'target': 'readingMMXU.Hz.mag', 'lost_at': '61850 → openfmb.solar'}]}
         if method == 'list_formats':
             return {'61850': {'hub': True, 'declared': False, 'proto': None, 'scaling': None, 'universe': 400, 'edges_out': ['sunspec'], 'edges_in': ['sunspec']},
-                    'sunspec_client': {'hub': False, 'declared': True, 'proto': None, 'scaling': 'transform', 'universe': 2, 'edges_out': ['sunspec'], 'edges_in': []}}
+                    'sunspec_client': {'hub': False, 'declared': True, 'proto': None, 'scaling': 'service', 'universe': 2, 'edges_out': ['sunspec'], 'edges_in': []},
+                    'openfmb.solar.reading': {'hub': False, 'declared': False, 'proto': 'solarmodule.SolarReadingProfile', 'scaling': None, 'universe': 40, 'edges_out': [], 'edges_in': ['openfmb.solar']},
+                    'openfmb.solar.control': {'hub': False, 'declared': False, 'proto': 'solarmodule.SolarControlProfile', 'scaling': None, 'universe': 30, 'edges_out': ['openfmb.solar'], 'edges_in': []}}
         if method == 'list_transforms':
             return [{'input': 'sunspec', 'output': '61850', 'origin': 'bundled', 'retention': 0.7, 'lossiness_override': None, 'fields': 87, 'unmapped_targets': 3},
                     {'input': 'sunspec_client', 'output': 'sunspec', 'origin': 'local', 'retention': 0.93, 'lossiness_override': None, 'fields': 2, 'unmapped_targets': 0}]
@@ -236,6 +260,36 @@ def make_fake_vui() -> FastAPI:
         if method == 'statistics':
             return {'matrix/SunSpec/client>matrix/DNP3/served': {'messages': 12, 'writes': 3, 'publishes': 0, 'points_written': 6, 'points_skipped': 18, 'points_refused': 0,
                                                               'transform_errors': 0, 'last_message': 1793000000.0, 'last_write': 1793000000.0, 'last_error': None, 'enabled': True, 'drifted': {}}}
+        if method == 'dnp3_functions':
+            uids = {'AI_291': 'DVVR.WinTms', 'AO_213': 'DVVR.WinTms', 'AI_294': 'DVVR.EcpRef', 'AI_270': 'MMXU0.TotW.rangeC.hLim', 'AI_271': 'DHFW1.OplTmsMax.1'}   # a long identifier among them
+            opt = lambda names: [{'name': n, 'uid': uids.get(n, f'X.{n}'), 'description': f'optional {n}' + (' with a description long enough to wrap onto a second line in the dialog' if n == 'AI_270' else ''), 'pair': p} for n, p in names]  # noqa: E731
+            return {'conformance': [{'key': '1815', 'label': 'IEEE 1815.2 mandatory points', 'points': 1079}, {'key': '1547', 'label': 'IEEE 1547 mandatory subset', 'points': 135},
+                                    {'key': 'none', 'label': 'no conformance claimed', 'points': 0}],
+                    'groups': [{'key': 'volt_var', 'purpose': 'Volt-Var', 'section': 'functions', 'points': 30, 'mandatory_1815': 27, 'mandatory_1547': 6, 'optional': 3, 'description': 'logical node DVVR', 'references_curves': True,
+                                'optional_points': opt([('AI_291', 'AO_213'), ('AO_213', 'AI_291'), ('AI_294', None)])},
+                               {'key': 'freq_watt', 'purpose': 'Freq-Watt', 'section': 'functions', 'points': 20, 'mandatory_1815': 18, 'mandatory_1547': 13, 'optional': 2, 'description': 'logical nodes DHFW1, DHFW2', 'references_curves': False,
+                                'optional_points': opt([('AI_270', None), ('AI_271', None)])},
+                               {'key': 'constant_pf', 'purpose': 'Constant PF', 'section': 'functions', 'points': 8, 'mandatory_1815': 8, 'mandatory_1547': 6, 'optional': 0, 'description': 'logical node DFPF', 'references_curves': False, 'optional_points': []},
+                               {'key': 'vendor', 'purpose': 'Vendor', 'section': 'extensions', 'points': 4, 'mandatory_1815': 0, 'mandatory_1547': 0, 'optional': 4, 'description': '', 'references_curves': False,
+                                'optional_points': opt([('AI_65000', None), ('AI_65001', None), ('AI_65002', None), ('AI_65003', None)])}],
+                    'curves': {'header_points': 11, 'pairs_max': 100, 'pairs_floor': {'1815': 20, '1547': 4, 'none': 0}, 'points_per_pair': 4, 'referenced_by': {'volt_var': ['DVVR.VVArCrv']}},
+                    'schedules': [{'key': 'schedules', 'label': 'Schedules', 'header_points': 40, 'entries_max': 100, 'blocks_max': 100, 'entries_floor': {'1815': 20, '1547': 0, 'none': 0}, 'blocks_floor': {'1815': 20, '1547': 0, 'none': 0}, 'points_per_entry': 8, 'points_per_block': 3},
+                                  {'key': 'bc_schedules', 'label': 'Legacy (BC) schedules', 'header_points': 37, 'entries_max': 100, 'blocks_max': 100, 'entries_floor': {'1815': 20, '1547': 0, 'none': 0}, 'blocks_floor': {'1815': 20, '1547': 0, 'none': 0}, 'points_per_entry': 4, 'points_per_block': 3}],
+                    'equipment': [{'key': 'meter', 'label': 'Meter', 'points': 66, 'instances_defined': 1}, {'key': 'inverter', 'label': 'Inverter', 'points': 81, 'instances_defined': 1}]}
+        if method == 'discover' and body['args'][0] == 'dnp3' and (body['args'][1] if len(body.get('args', [])) > 1 else {}).get('role') == 'server':
+            options = body['args'][1]
+            topic = options.get('topic', 'site1/served')
+            rows = [{'point_name': 'DVVR.VVArCrv', 'volttron_point_name': 'AI_297', 'object_group': 30, 'variation': 6, 'index': 297, 'data_source': 'server'},
+                    {'point_name': 'DVVR.VVArCrv', 'volttron_point_name': 'AO_217', 'object_group': 40, 'variation': 4, 'index': 217, 'data_source': 'server'}]
+            spec = options.get('compose') or {}
+            source = 'composed from IEEE 1815.2' if 'compose' in options else 'registry file' if 'registry_csv' in options else 'device profile'
+            notes = [f'all {options.get("conformance", "1815")} mandatory present (fake)', f'groups {", ".join(c if isinstance(c, str) else c["key"] for c in spec.get("functions", []))}']
+            return {'protocol': 'dnp3', 'source': source, 'identity': {}, 'remote_id': ['dnp3', options.get('bind_host', '0.0.0.0'), str(options.get('port', 20000)), str(options.get('outstation_id', 1))], 'points': len(rows), 'notes': notes,
+                    'entries': [{'identity': 'platform.driver', 'name': f'registry_configs/{topic.split("/")[-1]}.csv', 'type': 'csv', 'data': rows},
+                                {'identity': 'platform.driver', 'name': f'devices/{topic}', 'type': 'json', 'data': {'driver_type': 'dnp3', 'remote_config': {'driver_type': 'dnp3', 'driver_role': 'outstation', 'bind_host': options.get('bind_host', '0.0.0.0'), 'port': options.get('port', 20000)}, 'registry_config': f'config://registry_configs/{topic.split("/")[-1]}.csv', 'publish_depth_first_all': True}},
+                                {'identity': 'platform.presentation', 'name': 'config', 'type': 'json', 'fragment': {'formats': {topic.split('/')[-1]: {'hub': False, 'fields': ['AI_297', 'AO_217']}},
+                                                                                                                      'transforms': [{'input_format': topic.split('/')[-1], 'output_format': '1815.2.inputs', 'pattern': {}}, {'input_format': '1815.2.outputs', 'output_format': topic.split('/')[-1], 'pattern': {}}],
+                                                                                                                      'mappings': [{'uai': ['devices', *topic.split('/')], 'resource_type': 'canonical', 'resource': {'data_format': topic.split('/')[-1], 'owner': 'platform.driver', 'publication_topic': f'devices/{topic}/all', 'rpc_topic': f'devices/{topic}'}}]}}]}
         if method == 'discover':
             options = body.get('kwargs', {}).get('options') or (body['args'][1] if len(body.get('args', [])) > 1 else {})
             topic = options.get('topic', 'site1/pv')

@@ -1,6 +1,6 @@
 // Bridges: device bridges of the Resource Bridge as a source tree; remote topics of the bus adapter grouped by bus.
 import { api } from '../api.js';
-import { h, uai, dot, tag, kind, note, btn, mb, card, section, kv, steps, meter, toast, dialog, select, input, radios, checkbox, labelled } from '../ui.js';
+import { h, uai, dot, tag, kind, note, btn, mb, card, section, kv, steps, meter, toast, dialog, select, input, radios, checkbox, labelled, key } from '../ui.js';
 import { state, navigate, refreshModel, collapseHandle } from '../app.js';
 import { rawEditor, menu, checksCard, healthCard, chainReport, activityCard, settingsDialog } from './common.js';
 
@@ -9,11 +9,14 @@ export const railBadges = (s) => [h('span', { class: 'pill n' }, String(s.model.
 
 export function render({ side, main, ctx, params }) {
   const m = state.model;
-  const bridge = m.bridges.find((b) => b.name === params.bridge) || (!params.topic ? m.bridges[0] : null);
-  const remote = params.topic ? m.remote_topics.find((t) => t.topic === params.topic) : null;
+  // Selection: what the route names; else the first bridge, else the first remote topic.
+  const nothingNamed = !params.bridge && !params.topic;
+  const bridge = m.bridges.find((b) => b.name === params.bridge) || (nothingNamed ? m.bridges[0] : null);
+  const remote = m.remote_topics.find((t) => t.topic === params.topic) || (nothingNamed && !bridge ? m.remote_topics[0] : null);
   if (side) side.append(tree(m, bridge, remote));
   if (remote) renderRemote(main, ctx, remote);
   else if (bridge) renderBridge(main, ctx, bridge);
+  else if (m.bridges.length || m.remote_topics.length) main.append(h('div', { class: 'empty' }, 'Select a bridge or a remote topic in the list on the left.'));
   else main.append(h('div', { class: 'empty' }, 'No bridges or remote topics. ', btn('+ Device bridge', addBridge), ' ', btn('+ Remote topic', addRemote)));
 }
 function tree(m, bridge, remote) {
@@ -33,7 +36,7 @@ function tree(m, bridge, remote) {
   const rtl = h('div', { class: 'rtl' });
   for (const [bus, list] of byBus) { rtl.append(h('div', { class: 'grp' }, bus, ' ', h('span', { class: 'n' }, String(list.length)), ' ', note(list[0].bus_type || '')));
     for (const t of list) rtl.append(h('div', { class: `row${remote === t ? ' on' : ''}`, style: { cursor: 'pointer' }, onClick: () => navigate('bridges', { topic: t.topic }) }, dot(t.alias ? 'ok' : 'warn'), h('span', { class: 'ic', title: t.direction }, t.direction === 'outbound' ? '⇈' : '⇊'), uai(t.topic.split('/')), t.wildcard ? tag('wildcard') : null)); }
-  el.append(rtl, h('div', { class: 'bar', style: { marginTop: '4px' } }, btn('+ Remote topic', addRemote)), h('div', { class: 'legend' }, h('span', {}, '▣ device end'), h('span', {}, '◎ bus topic end'), h('span', {}, '⇈ outbound'), h('span', {}, '⇊ inbound')));
+  el.append(rtl, h('div', { class: 'bar', style: { marginTop: '4px' } }, btn('+ Remote topic', addRemote)), key('▣ a device as a bridge end', '◎ a bus topic as a bridge end', '⇈ outbound, local → bus', '⇊ inbound, bus → local'));
   return el;
 }
 function renderBridge(main, ctx, b) {
@@ -50,7 +53,7 @@ function renderBridge(main, ctx, b) {
   if (sRes && tRes) chain().then((r) => chainBox.replaceChildren(steps(r.path || []), h('div', { class: 'row', style: { marginTop: '8px' } }, h('div', { style: { flex: 1 } }, meter(r.retention)), note(`retention ${r.retention != null ? Math.round(r.retention * 100) + ' %' : '—'}`))))
     .catch((e) => chainBox.replaceChildren(h('span', { class: 'warn' }, `no chain: ${e.message} `), btn('Create transform ▸', () => navigate('transforms', { input: sRes.format, output: tRes.format, new: 1 }))));
   else chainBox.replaceChildren(h('span', { class: 'warn' }, 'an end does not resolve to a resource'));
-  const endKv = (end, res, dev, isSource) => kv([['UAI', uai(end.uai)], ['Kind', end.bus ? 'bus topic' : 'device'], ['Format', res ? res.format : h('span', { class: 'warn' }, 'does not resolve')],
+  const endKv = (end, res, dev, isSource) => kv([['Resource', uai(end.uai)], ['Kind', end.bus ? 'bus topic' : 'device'], ['Format', res ? res.format : h('span', { class: 'warn' }, 'does not resolve')],
     isSource ? ['Points', b.points ? b.points.join(', ') : 'all'] : null, isSource ? ['Reads', h('span', { class: 'mono' }, end.bus ? (end.topic || end.uai.join('/')) : (res && res.publication_topic) || '—')] : ['Writes', h('span', { class: 'mono' }, end.bus ? (end.topic || end.uai.join('/')) : (res && res.rpc_topic) || '—')],
     isSource ? null : ['Write policy', b.write_unchanged ? 'write every point' : 'changes only', 'By default only changed values are written. write_unchanged writes every point on every message.']].filter(Boolean));
   main.append(card({ title: h('span', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, uai(b.source.uai, { box: false }), h('span', { style: { color: 'var(--muted)', fontSize: '18px' } }, '→'), uai(b.target.uai, { box: false })), badge: kind('device bridge'),
@@ -64,7 +67,7 @@ function renderBridge(main, ctx, b) {
       ...(tDev && tDev.registry_rows && tDev.driver_role !== 'client' ? [[tDev.registry_rows.some((r) => (r['Data Source'] || '').toLowerCase() === 'server') ? 'ok' : 'warn', 'target rows writable (Data Source = server)']] : []),
       ...(m.bridges.some((o) => o !== b && o.source.uai.join('/') === b.target.uai.join('/') && o.target.uai.join('/') === b.source.uai.join('/')) ? [['warn', 'pairs with a bridge in the other direction: the echo window applies']] : [])]),
     h('div', { class: 'card' }, h('h4', {}, 'Write tracking'), note('Only changes are written. What the target holds is known from its publications, this agent\'s writes and the driver\'s last RPC when older than stale_after.')),
-    activityCard(b.stats));
+    liveActivity(b));
 }
 function renderRemote(main, ctx, t) {
   const alias = state.model.resources.aliases.find((a) => a.topic === t.alias || a.topic === t.topic);
@@ -86,7 +89,7 @@ function bridgeDialog(existing = null) {
   const endOf = (end) => (Array.isArray(end) ? { topic: end.join('/'), bus: false } : { topic: (end.uai || []).join('/'), bus: !!end.bus });
   const s0 = existing ? endOf(existing.raw.source) : { topic: '', bus: false }, t0 = existing ? endOf(existing.raw.target) : { topic: '', bus: false };
   const form = { source: s0.topic, sourceBus: s0.bus, target: t0.topic, targetBus: t0.bus, write_unchanged: !!(existing && existing.raw.write_unchanged),
-    points: existing && existing.raw.points ? existing.raw.points.join(', ') : '' };
+    points: existing && existing.raw.points ? existing.raw.points.join(', ') : '', delivery: (existing && existing.raw.delivery && existing.raw.delivery.kind) || 'each' };
   const options = (bus) => (bus ? m.resources.aliases : m.resources.canonical).map((r) => [r.topic, r.topic]);
   const sourceSel = select(form.source, options(form.sourceBus), { blank: 'choose…', onChange: (v) => (form.source = v), width: '100%' }), targetSel = select(form.target, options(form.targetBus), { blank: 'choose…', onChange: (v) => (form.target = v), width: '100%' });
   const rebuild = (sel, bus, key) => { const cur = form[key]; sel.replaceChildren(h('option', { value: '' }, 'choose…'), ...options(bus).map(([v, l]) => h('option', { value: v, selected: v === cur }, l))); };
@@ -95,11 +98,14 @@ function bridgeDialog(existing = null) {
     h('div', {}, h('h5', {}, 'Target · written to'), radios('tk', form.targetBus ? 'bus' : 'device', [['device', 'device'], ['bus', 'bus topic']], (v) => { form.targetBus = v === 'bus'; rebuild(targetSel, form.targetBus, 'target'); }), targetSel,
       h('label', { class: 'chk tip', 'data-tip': 'By default only changed values are written; write unchanged writes every point on every message.', style: { marginTop: '8px' } }, checkbox(form.write_unchanged, (v) => (form.write_unchanged = v)), ' write unchanged'),
       h('div', { style: { marginTop: '8px' } }, labelled('Points', 'Only these source points are carried (comma-separated point names); empty carries every point the chain maps. A control bridge usually names just the setpoint, its enable and scale factor.'),
-        input(form.points, { placeholder: 'empty: all points', width: '100%', mono: true, onChange: (v) => (form.points = v) })))),
+        input(form.points, { placeholder: 'empty: all points', width: '100%', mono: true, onChange: (v) => (form.points = v) })),
+      h('div', { style: { marginTop: '8px' } }, labelled('Delivery', 'When the source\'s arrivals become one message for the chain. each: every arrival as it comes. merge: every arrival merged over the last known values of the source\'s other points, for a device that publishes one point at a time (a served outstation pushes each write; a curve is many points). complete: once every point the chain reads has arrived.'),
+        select(form.delivery, [['each', 'each arrival (default)'], ['merge', 'merge over the points known so far'], ['complete', 'complete: when every point the chain reads has arrived']], { onChange: (v) => (form.delivery = v), width: '100%' })))),
     actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Save', primary: true, onClick: async (close) => { if (!form.source || !form.target) return toast('both ends are required', 'err');
       const raw = { ...(existing ? existing.raw : {}), source: form.sourceBus ? { uai: form.source.split('/'), bus: true } : form.source.split('/'), target: form.targetBus ? { uai: form.target.split('/'), bus: true } : form.target.split('/') };
       if (form.write_unchanged) raw.write_unchanged = true; else delete raw.write_unchanged;
       const points = form.points.split(',').map((p) => p.trim()).filter(Boolean); if (points.length) raw.points = points; else delete raw.points;
+      if (form.delivery && form.delivery !== 'each') raw.delivery = { kind: form.delivery }; else delete raw.delivery;
       await mutateBridges((list) => (existing ? list.map((x) => (sameBridge(x, existing) ? raw : x)) : [...list, raw])); close(); } }] });
 }
 const addBridge = () => bridgeDialog();
@@ -107,15 +113,33 @@ const addBridge = () => bridgeDialog();
 // Add or edit a remote topic: an alias UAI relayed on a bus in one direction.
 function remoteDialog(existing = null) {
   const m = state.model; const form = { bus: existing ? existing.bus : (m.buses[0] || {}).name || '', direction: existing ? existing.direction : 'outbound', topic: existing ? existing.topic : '' };
-  dialog({ title: existing ? `Edit remote topic ${existing.topic}` : 'Add a remote topic', width: 640, body: h('div', { class: 'grid kv1' }, labelled('Bus', 'The bus adapter connection that carries the topic.'), select(form.bus, m.buses.map((b) => [b.name, `${b.name} · ${b.bus_type || ''}`]), { onChange: (v) => (form.bus = v), width: '260px' }),
+  let close = () => {};
+  close = dialog({ title: existing ? `Edit remote topic ${existing.topic}` : 'Add a remote topic', width: 640, body: h('div', { class: 'grid kv1' }, labelled('Bus', 'The bus adapter connection that carries the topic.'), busChoice(form, () => close()),
     labelled('Direction', 'Outbound publishes the local alias to the remote bus; inbound relays what the remote publishes.'), radios('rd', form.direction, [['outbound', 'outbound', 'local → remote'], ['inbound', 'inbound', 'remote → local']], (v) => (form.direction = v)),
-    labelled('Topic', 'The alias UAI, which is also the remote topic; the alias says how the payload is encoded.'), select(form.topic, m.resources.aliases.map((a) => [a.topic, a.topic]), { blank: 'an alias UAI…', onChange: (v) => (form.topic = v), width: '100%' })),
+    labelled('Topic', 'The alias identifier, which is also the remote topic; the alias says how the payload is encoded.'), select(form.topic, m.resources.aliases.map((a) => [a.topic, a.topic]), { blank: 'Alias', onChange: (v) => (form.topic = v), width: '100%' })),
     actions: [{ label: 'Cancel', onClick: (c) => c() }, { label: 'Save', primary: true, onClick: async (close) => { if (!form.topic || !form.bus) return toast('bus and topic are required', 'err');
       try { const entry = await api.entry('platform.bus_adapter', 'config'); const data = { ...entry.data }; data.adapters = (data.adapters || []).map((a) => ({ ...a }));
         if (existing) { const old = data.adapters.find((a) => (a.name || a.host) === existing.bus); const oldKey = existing.direction === 'outbound' ? 'local_subscriptions' : 'remote_subscriptions'; if (old) old[oldKey] = (old[oldKey] || []).filter((t) => t !== existing.topic); }
         const adapter = data.adapters.find((a) => (a.name || a.host) === form.bus); if (!adapter) throw new Error('bus not found');
         const key = form.direction === 'outbound' ? 'local_subscriptions' : 'remote_subscriptions'; adapter[key] = [...new Set([...(adapter[key] || []), form.topic])];
         await api.putEntry('platform.bus_adapter', 'config', { type: 'json', data }); close(); toast('saved', 'ok'); await refreshModel(false); navigate('bridges', { topic: form.topic }); } catch (e) { toast(e.message, 'err'); } } }] });
+}
+// The live card of this page: the bridge's activity statistics, replaced in place on every live tick.
+function liveActivity(b) { const card = activityCard(b.stats); card.classList.add('live'); return card; }
+export function renderLive({ ctx, params }) {
+  const m = state.model;
+  const b = m.bridges.find((x) => x.name === params.bridge) || (!params.topic ? m.bridges[0] : null);
+  const old = ctx && ctx.querySelector('.card.live');
+  if (b && old) old.replaceWith(liveActivity(b));
+}
+// The bus row of a dialog: the buses the adapter has, and the way to the adapter's settings when the one wanted is
+// not there yet (or none is). The settings dialog saves to the adapter; the caller's dialog is closed first.
+export function busChoice(form, closeDialog) {
+  const buses = state.model.buses || [];
+  const toSettings = () => { closeDialog(); settingsDialog('platform.bus_adapter'); };
+  if (!buses.length) return h('span', { class: 'row' }, note('no bus yet'), btn('Configure the bus adapter ▸', toSettings));
+  return h('span', { class: 'row' }, select(form.bus, buses.map((b) => [b.name, `${b.name} · ${b.bus_type || ''}`]), { onChange: (v) => (form.bus = v), width: '260px' }),
+    btn('⚙ buses', toSettings, { title: 'add or change buses in the bus adapter settings' }));
 }
 const addRemote = () => remoteDialog();
 async function deleteRemote(t) {
