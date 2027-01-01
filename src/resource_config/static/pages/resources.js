@@ -97,7 +97,8 @@ function renderCanonical(main, ctx, c, aliases) {
   const aliasSection = section('Aliases', aliasRows, { note: `${c.aliases.length} · other forms of this resource, each for something that consumes it`, actions: [btn('+ Alias', () => addAlias(c), { primary: true })] });
   const paramRows = Object.entries(c.parameters || {});
   const paramsSection = section('Static parameters', () => paramRows.length ? h('table', {}, h('tr', {}, h('th', {}, 'key'), h('th', {}, 'value')), ...paramRows.map(([k, v]) => h('tr', {}, h('td', { class: 'mono' }, k), h('td', { class: 'mono' }, String(v))))) : note('none'),
-    { collapsed: state.layout === 'tabs' ? null : true, open: true, note: paramRows.length ? `${paramRows.map(([k]) => k).join(', ')} · set here so the aliases inherit them` : 'none' });
+    { collapsed: state.layout === 'tabs' ? null : true, open: true, note: paramRows.length ? `${paramRows.map(([k]) => k).join(', ')} · set here so the aliases inherit them` : 'none',
+      actions: [btn('Edit parameters', () => resourceDialog(c))] });
   // In the tabbed layout a tab is the section, so it is never collapsed; stacked, the sections fold but start open.
   const consumersSection = section('Consumers', () => consumersCard(c.consumers, state.model).querySelector('.uby'), { collapsed: state.layout === 'tabs' ? null : true, open: true, note: consumersSummary(c.consumers) });
   const buttons = [btn('Edit', () => resourceDialog(c)), btn('Raw JSON', () => rawEditor('platform.presentation', 'config')),
@@ -223,17 +224,23 @@ const wireText = (a) => `${a.encoding}${editionOf(a) ? ' · ' + editionOf(a) : '
 function resourceDialog(existing = null, prefill = null) {
   const from = existing || prefill || {};
   const form = { uai: from.uai ? [...from.uai] : [], format: from.format || '', owner: from.owner || 'platform.driver',
-    publication_topic: from.publication_topic || '', rpc_topic: from.rpc_topic || '' };
+    publication_topic: from.publication_topic || '', rpc_topic: from.rpc_topic || '',
+    parameters_text: from.parameters && Object.keys(from.parameters).length ? JSON.stringify(from.parameters) : '' };
+  const parametersOf = () => { const t = (form.parameters_text || '').trim(); if (!t) return null; const v = JSON.parse(t); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('parameters must be a JSON object'); return v; };
   const body = h('div', { class: 'grid kv1' },
     labelled('Resource', 'The segments that name the resource. Type / or press Tab to start the next segment; Backspace on an empty one removes it.'), segmentsInput(form.uai, { onChange: (v) => (form.uai = v) }),
     labelled('Format', 'The format the owner publishes the resource in; aliases are converted from it.'), select(form.format, formatOptions().map((f) => [f, f]), { blank: 'choose…', onChange: (v) => (form.format = v) }),
     labelled('Owner', 'The agent that publishes the resource and answers its RPCs.'), input(form.owner, { width: '260px', onChange: (v) => (form.owner = v) }),
     labelled('Publication topic', 'Where the owner publishes it; devices/<topic>/multi or /all for a device of the Platform Driver.'), input(form.publication_topic, { placeholder: 'devices/<topic>/multi', width: '100%', mono: true, onChange: (v) => (form.publication_topic = v) }),
-    labelled('RPC topic', 'Where writes to the resource are sent; devices/<topic> for a device.'), input(form.rpc_topic, { placeholder: 'devices/<topic>', width: '100%', mono: true, onChange: (v) => (form.rpc_topic = v) }));
+    labelled('RPC topic', 'Where writes to the resource are sent; devices/<topic> for a device.'), input(form.rpc_topic, { placeholder: 'devices/<topic>', width: '100%', mono: true, onChange: (v) => (form.rpc_topic = v) }),
+    labelled('Static parameters', 'Values the conversions of this resource read with param(): nominal_frequency (Hz) for the frequency conversions, vnom (V) when the device does not report its nominal voltage. A JSON object; its aliases inherit it.'),
+    input(form.parameters_text, { placeholder: '{"nominal_frequency": 60}', width: '100%', mono: true, onChange: (v) => (form.parameters_text = v) }));
   dialog({ title: existing ? `Edit ${existing.uai.join(' / ')}` : 'Add a canonical resource',
     body: h('div', {}, body, existing ? null : prefill ? note('The format names what the device publishes. A served device of the showroom uses the served format its icmstack declaration carries (icmstack register declares it with its transforms); a declared format is chosen here, "+ Format" on the Formats tab declares one by hand.') : note('A device made with Discover gets its resource automatically; this is for resources another agent or a remote bus publishes. An alias (the same resource in another format) is added from the resource\'s card.')),
     actions: [{ label: 'Cancel', onClick: (close) => close() }, { label: 'Save', primary: true, onClick: async (close) => {
       if (!form.uai.length || !form.format) return toast('Resource and format are required', 'err');
+      let params;
+      try { params = parametersOf(); } catch (e) { return toast(`Static parameters: ${e.message}`, 'err'); }
       const topic = form.uai.join('/');
       try {
         await updateServiceConfig((d) => {
@@ -242,10 +249,11 @@ function resourceDialog(existing = null, prefill = null) {
             const m = d.mappings.find((x) => topicOf(x.uai) === existing.topic);
             if (!m) throw new Error('resource not found');
             m.uai = form.uai; m.resource = { ...m.resource, ...resource };
+            if (params && Object.keys(params).length) m.resource.parameters = params; else delete m.resource.parameters;
             if (topic !== existing.topic) for (const x of d.mappings) if (x.resource && topicOf(x.resource.references) === existing.topic) x.resource.references = form.uai;    // aliases follow the rename
           } else {
             if (d.mappings.some((x) => topicOf(x.uai) === topic)) throw new Error(`${topic} already exists`);
-            d.mappings.push({ uai: form.uai, resource_type: 'canonical', resource });
+            d.mappings.push({ uai: form.uai, resource_type: 'canonical', resource: params && Object.keys(params).length ? { ...resource, parameters: params } : resource });
           }
         });
         close(); toast('saved', 'ok'); navigate('resources', { uai: topic });

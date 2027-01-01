@@ -73,6 +73,31 @@ def test_edit_canonical_opens_the_prefilled_form(ui):
     ui.cancel()
 
 
+def test_canonical_parameters_are_edited_saved_and_cleared(ui):
+    """A device resource's static parameters (nominal_frequency for the frequency conversions) are set from its
+    Parameters section and stored on the resource; clearing the field removes them."""
+    ui.go(CANONICAL)
+    ui.button('Edit parameters', ui.page.locator('.rc')).click()
+    field = ui.dialog.locator('input[placeholder*="nominal_frequency"]')
+    expect(field).to_be_visible()
+    field.fill('{"nominal_frequency": 60}')
+    ui.button('Save', ui.dialog).click()
+    expect(ui.dialog).to_have_count(0)
+    ui.rendered()
+    expect(ui.page.locator('.rc')).to_contain_text('nominal_frequency')
+    ui.button('Edit parameters', ui.page.locator('.rc')).click()
+    field = ui.dialog.locator('input[placeholder*="nominal_frequency"]')
+    expect(field).to_have_value('{"nominal_frequency":60}')
+    field.fill('not json')
+    ui.button('Save', ui.dialog).click()
+    expect(ui.toast('Static parameters')).to_be_visible()                  # refused, the dialog stays open
+    field.fill('')
+    ui.button('Save', ui.dialog).click()
+    expect(ui.dialog).to_have_count(0)
+    ui.rendered()
+    expect(ui.page.locator('.rc')).not_to_contain_text('nominal_frequency')
+
+
 def test_edit_alias_is_prefilled_without_delivery(ui):
     ui.go(ALIAS)
     ui.button('Edit', ui.page.locator('.rc')).click()
