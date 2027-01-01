@@ -8,3 +8,4 @@ dist/
 .idea/
 *.log
 test-results/
+poetry.lock

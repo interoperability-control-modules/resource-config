@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "resource-config"
@@ -28,11 +28,8 @@ models = ["volttron-lib-base-driver", "volttron-platform-driver", "volttron-reso
 [project.scripts]
 resource-config = "resource_config.main:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-resource_config = ["static/**/*", "catalog/*.json"]
+[tool.poetry]
+packages = [{ include = "resource_config", from = "src" }]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
