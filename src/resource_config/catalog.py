@@ -110,7 +110,7 @@ def build_catalog() -> dict:
     """Live models first, bundled schemas second; records which were used."""
     catalog: dict[str, Any] = {'schemas': {}, 'interfaces': {}, 'source': {}, 'openfmb': {}}
     try:
-        # The OpenFMB editions the service's codecs know and the one an alias gets when it names none (the newest).
+        # The OpenFMB editions the codecs know and the one an alias gets when it names none (the newest).
         from icm.resources.codecs import openfmb as _openfmb
         catalog['openfmb'] = {'editions': list(_openfmb.editions()), 'latest': _openfmb.latest_edition()}
         catalog['source']['openfmb'] = 'live'
